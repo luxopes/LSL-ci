@@ -926,15 +926,18 @@ bit_weights.append(2)
 bit_weights.append(1)
 
 # --- Blur and saturation (frosted glass backgrounds) --------------------
-# raster_blur: three box passes approximate a Gaussian; each pass is a
-# sliding sum, so the cost does not depend on the radius. Extra memory is
-# one line of pixels. Only the 0xRRGGBB channels are blurred.
+# raster_blur: three box passes approximate a Gaussian; the blur reaches
+# `radius` pixels (sigma about radius/3). Each pass is a sliding sum, so the
+# cost does not depend on the radius. Extra memory is one line of pixels.
+# All four bytes are blurred, so 0xAARRGGBB pixels from
+# cairo.surface_to_intarray keep their (premultiplied) alpha; plain gfx
+# pixels have alpha 0 and stay that way.
 function raster_blur(pixels, width, height, radius):
     data = IntArray(pixels)
     w = Int(width)
     h = Int(height)
     r = Int(radius)
-    if r <= 0 or w <= 0 or h <= 0 or len(data) < w * h:
+    if r <= 0 or w <= 0 or h <= 0 or w > len(data) or h > len(data) or len(data) < w * h:
         return None
     end
     longest = max(w, h)
@@ -942,7 +945,9 @@ function raster_blur(pixels, width, height, radius):
     unsafe:
         line = __lsl_int_zeros(longest)
     end
-    part = (r + 2) // 3
+    # A window above 65535 pixels is larger than any line and would break
+    # the fixed-point reciprocal.
+    part = min((r + 2) // 3, 32767)
     round = 0
     while round < 3:
         call blur_lines(data, line, w, h, 1, w, part)
@@ -965,26 +970,41 @@ function blur_lines(pixels, scratch, count, lines, step, line_step, radius):
     window = r + r + 1
     inverse = 16777216 // window
     last = n - 1
+    reach = min(r, last)
     index = 0
     while index < m:
         start = index * ls
-        sr = 0
-        sg = 0
-        sb = 0
-        k = 0 - r
-        while k <= r:
-            i = min(max(k, 0), last)
-            value = data[start + i * s]
+        # Window around pixel 0 with repeated edge pixels: the first pixel
+        # (r + 1) times, pixels 1..min(r, last) once, the last pixel for the
+        # part of the window past the end. Cost O(min(r, n)).
+        value = data[start]
+        sa = ((value >> 24) & 255) * (r + 1)
+        sr = ((value >> 16) & 255) * (r + 1)
+        sg = ((value >> 8) & 255) * (r + 1)
+        sb = (value & 255) * (r + 1)
+        k = 1
+        while k <= reach:
+            value = data[start + k * s]
+            sa += (value >> 24) & 255
             sr += (value >> 16) & 255
             sg += (value >> 8) & 255
             sb += value & 255
             k += 1
         end
+        if r > last:
+            value = data[start + last * s]
+            tail = r - last
+            sa += ((value >> 24) & 255) * tail
+            sr += ((value >> 16) & 255) * tail
+            sg += ((value >> 8) & 255) * tail
+            sb += (value & 255) * tail
+        end
         i = 0
         while i < n:
-            line[i] = (((sr * inverse + 8388608) >> 24) << 16) | (((sg * inverse + 8388608) >> 24) << 8) | ((sb * inverse + 8388608) >> 24)
+            line[i] = (((sa * inverse + 8388608) >> 24) << 24) | (((sr * inverse + 8388608) >> 24) << 16) | (((sg * inverse + 8388608) >> 24) << 8) | ((sb * inverse + 8388608) >> 24)
             gone = data[start + max(i - r, 0) * s]
             come = data[start + min(i + r + 1, last) * s]
+            sa += ((come >> 24) & 255) - ((gone >> 24) & 255)
             sr += ((come >> 16) & 255) - ((gone >> 16) & 255)
             sg += ((come >> 8) & 255) - ((gone >> 8) & 255)
             sb += (come & 255) - (gone & 255)
@@ -1000,22 +1020,41 @@ function blur_lines(pixels, scratch, count, lines, step, line_step, radius):
     return None
 end
 
-# raster_saturate: 0 = grey, 1 = unchanged, >1 more saturated (Float or Int).
+# raster_saturate: 0 = grey, 1 = unchanged, >1 more saturated (Float or Int,
+# clamped to 0..256). The alpha byte is kept; with a nonzero alpha the
+# colours stay at most alpha (premultiplied pixels from cairo).
 function raster_saturate(pixels, width, height, factor):
     data = IntArray(pixels)
-    count = min(Int(width) * Int(height), len(data))
-    f = Int(Float(factor) * 256.0)
+    w = Int(width)
+    h = Int(height)
+    if w <= 0 or h <= 0 or w > len(data) or h > len(data):
+        return None
+    end
+    count = min(w * h, len(data))
+    amount = Float(factor)
+    if amount < 0.0:
+        amount = 0.0
+    end
+    if amount > 256.0:
+        amount = 256.0
+    end
+    f = Int(amount * 256.0)
     i = 0
     while i < count:
         value = data[i]
+        alpha = (value >> 24) & 255
+        top = 255
+        if alpha != 0:
+            top = alpha
+        end
         cr = (value >> 16) & 255
         cg = (value >> 8) & 255
         cb = value & 255
         luma = (cr * 77 + cg * 150 + cb * 29) >> 8
-        cr = min(max(luma + (((cr - luma) * f) >> 8), 0), 255)
-        cg = min(max(luma + (((cg - luma) * f) >> 8), 0), 255)
-        cb = min(max(luma + (((cb - luma) * f) >> 8), 0), 255)
-        data[i] = (cr << 16) | (cg << 8) | cb
+        cr = min(max(luma + (((cr - luma) * f) >> 8), 0), top)
+        cg = min(max(luma + (((cg - luma) * f) >> 8), 0), top)
+        cb = min(max(luma + (((cb - luma) * f) >> 8), 0), top)
+        data[i] = (alpha << 24) | (cr << 16) | (cg << 8) | cb
         i += 1
     end
     return None

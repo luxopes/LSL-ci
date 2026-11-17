@@ -390,7 +390,8 @@ function __lsl_help_text(topic):
         "global": "global NAME [, NAME...]\nInside a function, assignments to NAME change the module-level variable.\nWithout it, assigning a global's name creates a local and warns with W2004.",
         "lock": "lock LOCKS[, SLOT]: ... end\nSpinlock over an IntArray slot (default 0) that is released even when the body fails.\nreturn, break and continue may not leave the block.",
         "printr": "printr VALUE [, VALUE...]\nPrint values exactly as they are, without separators or a trailing newline.\nExample: printr r\"C:\\path\", \"\\n\"",
-        "input": "input(PROMPT) -> String\nRead one input line after displaying PROMPT.\nExample: name = input(\"Name: \")",
+        "input": "input(PROMPT) -> String\nRead one input line after displaying PROMPT.\nAt end of input it returns \"\"; input_eof() tells it apart from an empty line.\nExample: name = input(\"Name: \")",
+        "input_eof": "input_eof() -> Bool\nTrue after input() reached the end of standard input (Ctrl+D, end of a pipe).\nExample: line = input(\"\")\nif input_eof() and line == \"\": break",
         "function": "function NAME(PARAMETERS): ... end\nDeclare a function. return VALUE returns a result; omitted return yields None.\nImmutable default values and named arguments are supported for declared functions.",
         "return": "return VALUE\nReturn a value from a function. A bare return returns None.",
         "class": "class NAME(True): ... end\nDeclare a class. Define init(self, ...) as the constructor.\nclass Child(Parent) inherits methods; origin.method(...) invokes the parent.",
@@ -476,7 +477,7 @@ function __lsl_help_text(topic):
     if topic == "":
         names = topics.keys()
         call names.sort()
-        return "Lux Simple Lang (LSL) 0.10.9" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
+        return "Lux Simple Lang (LSL) 0.10.10" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
     end
     about = __lsl_library_about(topic)
     if topic not in topics:
@@ -602,7 +603,7 @@ function __lsl_about_text(name):
         Error(TypeError: "about name must be a String")
     end
     if name == "":
-        return "Lux Simple Lang (LSL) 0.10.9" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
+        return "Lux Simple Lang (LSL) 0.10.10" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
     end
     about = __lsl_library_about(name)
     if about == "":

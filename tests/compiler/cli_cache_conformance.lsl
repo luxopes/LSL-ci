@@ -35,16 +35,16 @@ end
 script = work + "/script.lsl"
 call writefile(script, "print(\"one\", arg(1))" + chr(10) + "exit(3)" + chr(10))
 output = invoke([], [script, "a"])
-call require(capture_status() == 3 and output == "('one', 'a')" + chr(10), "first run output: " + output)
+call require(capture_status() == 3 and output == "one a" + chr(10), "first run output: " + output)
 call require(entries() == 2, "program and manifest stored")
 output = invoke([], [script, "b"])
-call require(capture_status() == 3 and output == "('one', 'b')" + chr(10), "second run output: " + output)
+call require(capture_status() == 3 and output == "one b" + chr(10), "second run output: " + output)
 call require(entries() == 2, "second run reuses the entry")
 print("ok cached run")
 
 call writefile(script, "print(\"two\", arg(1))" + chr(10) + "exit(4)" + chr(10))
 output = invoke([], [script, "c"])
-call require(capture_status() == 4 and output == "('two', 'c')" + chr(10), "changed script output: " + output)
+call require(capture_status() == 4 and output == "two c" + chr(10), "changed script output: " + output)
 call require(entries() == 2, "changed script replaces the entry")
 print("ok changed script")
 

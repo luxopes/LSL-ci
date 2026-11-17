@@ -25,6 +25,17 @@ call writefile(work + "/local_probe.lsl", "value = 42\n")
 call writefile(source, "load local_probe\nprint local_probe.value\n")
 result = capture(cli, [source])
 check(capture_status() == 0 and result == "42\n", "local library resolution broken")
+call writefile(work + "/local_probe.lsl", "value = 42\nfunction twice(x):\n    return x * 2\nend\n")
+call writefile(source, "from local_probe load value as v, twice\nprint v, twice(v)\n")
+result = capture(cli, [source])
+check(capture_status() == 0 and result == "42 84\n", "multiple selective import broken")
+for text in ["from local_probe load missing_name\n", "from local_probe load value, missing_name\n"]:
+    call writefile(source, text)
+    result = capture(cli, [source])
+    diagnostic = result + capture_stderr()
+    check(capture_status() == 1 and "error[E3003]" in diagnostic and "missing_name" in diagnostic and "case.lsl:1:" in diagnostic, "unknown selective import name accepted")
+    check("@lsl_module" not in diagnostic, "internal module prefix leaked")
+end
 call mkdir(work + "/unreadable_probe.lsl")
 call writefile(source, "load unreadable_probe\n")
 result = capture(cli, [source])
@@ -33,3 +44,4 @@ check(capture_status() == 1 and "error[E3002]" in diagnostic, "unreadable existi
 call rmdir(work + "/unreadable_probe.lsl")
 call update_install.cleanup_scratch(work)
 print "missing direct/selective/transitive imports explain installation and source location"
+print "unknown selective import names are reported at the import"

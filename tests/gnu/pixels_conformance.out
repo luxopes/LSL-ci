@@ -1,0 +1,17 @@
+float radius True 4288741470
+huge radius True True True
+blur 2 ValueError: image_surface_blur supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+saturate 2 ValueError: image_surface_saturate supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+to_intarray 2 ValueError: surface_to_intarray supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+blur 3 ValueError: image_surface_blur supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+saturate 3 ValueError: image_surface_saturate supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+to_intarray 3 ValueError: surface_to_intarray supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+blur 4 ValueError: image_surface_blur supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+saturate 4 ValueError: image_surface_saturate supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+to_intarray 4 ValueError: surface_to_intarray supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces
+rgb24 65280
+saturate 4294901760 2155879424
+negative 4283190348
+short pixels ValueError: pixels must hold width * height values
+pixbuf edge [[255, 255, 255, 161], [255, 255, 255, 94], [255, 255, 255, 38]]
+done

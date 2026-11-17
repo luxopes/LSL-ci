@@ -1352,6 +1352,53 @@ function parse_statement(parser):
     return result
 end
 
+# Za jménem print (aktuální token) je tvar volání print(...).
+function print_call_form_after(parser):
+    return print_call_form_at(parser, parser[1] + 1)
+end
+
+# Je za print hned (bez mezery) "(" a končí řádek párovou ")"? Pak jde
+# o tvar volání.
+function print_call_form(parser):
+    return print_call_form_at(parser, parser[1])
+end
+
+function print_call_form_at(parser, start):
+    tokens = parser[0]
+    index = start
+    if index < 1 or index >= len(tokens):
+        return False
+    end
+    if tokens[index]["kind"] != "symbol" or tokens[index]["value"] != "(":
+        return False
+    end
+    # Jen print( bez mezery; print (a, b) zůstává výraz (n-tice).
+    name = tokens[index - 1]
+    if tokens[index]["line"] != name["line"] or tokens[index]["column"] != name["column"] + len(name["value"]):
+        return False
+    end
+    depth = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token["kind"] == "symbol":
+            value = token["value"]
+            if value == "(" or value == "[" or value == "{":
+                depth += 1
+            elif value == ")" or value == "]" or value == "}":
+                depth -= 1
+                if depth == 0:
+                    following = tokens[index + 1]
+                    return following["kind"] == "newline" or following["kind"] == "eof"
+                end
+            end
+        elif token["kind"] == "eof":
+            return False
+        end
+        index += 1
+    end
+    return False
+end
+
 STATEMENT_WORDS = {"function": True, "if": True, "while": True, "for": True, "loop": True, "class": True, "unsafe": True, "safe": True, "try": True, "Error": True, "print": True, "printl": True, "printr": True, "return": True, "break": True, "continue": True, "load": True, "from": True, "ctype": True, "global": True, "del": True, "end": True, "elif": True, "else": True}
 
 function parse_statement_inner(parser):
@@ -1387,7 +1434,29 @@ function parse_statement_inner(parser):
         elif match(parser, "print") or match(parser, "printl") or match(parser, "printr"):
             formatted = opening["value"] == "printl"
             expressions = []
-            if not check_kind(parser, "newline") and not check_kind(parser, "eof"):
+            if print_call_form(parser):
+                # print(a, b) přes celý řádek: obsah závorek jsou argumenty
+                # (jako v Pythonu), ne jedna n-tice. print((a, b)) vypíše n-tici.
+                call advance(parser)
+                if not match(parser, ")"):
+                    loop:
+                        call skip_newlines(parser)
+                        expressions.append(parse_expression(parser))
+                        if len(expressions) > 1024:
+                            call fail_at(parser, current(parser), "E1234", "print statement has more than 1024 values", "split the output into multiple statements")
+                        end
+                        call skip_newlines(parser)
+                        if not match(parser, ","):
+                            break
+                        end
+                        call skip_newlines(parser)
+                        if check(parser, ")") and check_kind(parser, "symbol"):
+                            break
+                        end
+                    end
+                    call expect(parser, ")", "E1101", "expected ) after print arguments")
+                end
+            elif not check_kind(parser, "newline") and not check_kind(parser, "eof"):
                 loop:
                     expressions.append(parse_expression(parser))
                     if len(expressions) > 1024:
@@ -1485,17 +1554,33 @@ function parse_statement_inner(parser):
                 end
             end
             call expect(parser, "load", "E1219", "expected load in selective import")
-            symbol = expect_kind(parser, "name", "E1220", "expected imported symbol")
-            alias = symbol["value"]
-            if match(parser, "as"):
-                alias = expect_kind(parser, "name", "E1221", "expected import alias")["value"]
+            # from m load a, b as c: každé jméno je vlastní selektivní import.
+            result = None
+            loop:
+                symbol = expect_kind(parser, "name", "E1220", "expected imported symbol")
+                alias = symbol["value"]
+                if match(parser, "as"):
+                    alias = expect_kind(parser, "name", "E1221", "expected import alias")["value"]
+                end
+                item = node("load", opening)
+                item["module"] = name
+                item["module_column"] = module["column"]
+                item["symbol"] = symbol["value"]
+                item["alias"] = alias
+                if result == None:
+                    result = item
+                    result["extra_loads"] = []
+                else:
+                    result["extra_loads"].append(item)
+                    if len(result["extra_loads"]) > 255:
+                        call fail_at(parser, symbol, "E1236", "too many names in one selective import", "use at most 256 names per from ... load")
+                    end
+                end
+                if not match(parser, ","):
+                    break
+                end
             end
             call consume_line_end(parser)
-            result = node("load", opening)
-            result["module"] = name
-            result["module_column"] = module["column"]
-            result["symbol"] = symbol["value"]
-            result["alias"] = alias
             return result
         elif match(parser, "ctype"):
             visibility = expect_kind(parser, "name", "E1222", "expected Public or Private")
@@ -1543,6 +1628,10 @@ function parse_statement_inner(parser):
     end
 
     call_prefix = match(parser, "call")
+    # call print(...) jako u funkcí: print je příkaz, výsledek je stejný.
+    if call_prefix and check_kind(parser, "name") and (check(parser, "print") or check(parser, "printl") or check(parser, "printr")) and print_call_form_after(parser):
+        return parse_statement_inner(parser)
+    end
     increment = ""
     if check(parser, "++") or check(parser, "--"):
         increment = advance(parser)["value"]

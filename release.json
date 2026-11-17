@@ -1,7 +1,7 @@
 {
-  "version": "0.10.9",
+  "version": "0.10.10",
   "status": "STABLE",
-  "tag": "v0.10.9",
+  "tag": "v0.10.10",
   "platforms": [
     "linux-x86_64",
     "linux-aarch64",
@@ -19,7 +19,7 @@
   },
   "manual": {
     "repository": "https://git.lux-ai.cz/LuxAI/LSL-Web.git",
-    "commit": "dbf25763c3b036ff01d3040e50cfe5118935ee21",
+    "commit": "de660e8f18ce09c1800c9f496c2e745111991223",
     "path": "public",
     "directory": "build/dependencies/LSL-Web"
   },

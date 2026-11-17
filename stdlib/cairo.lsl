@@ -333,10 +333,11 @@ function surface_to_intarray(surface):
     width = Int(image_surface_get_width(surface))
     height = Int(image_surface_get_height(surface))
     data = Int(surface_data(surface))
-    pixels = __lsl_int_zeros(width * height)
     if data == 0:
-        return pixels
+        return __lsl_int_zeros(0)
     end
+    call require_32bit(surface, "surface_to_intarray")
+    pixels = __lsl_int_zeros(width * height)
     stride = Int(surface_stride(surface))
     row = 0
     while row < height:
@@ -370,9 +371,12 @@ function pixels_to_surface(pixels, width, height, format):
     source = IntArray(pixels)
     w = Int(width)
     h = Int(height)
+    if w <= 0 or h <= 0 or w > len(source) or h > len(source) or len(source) < w * h:
+        Error(ValueError: "pixels must hold width * height values")
+    end
     surface = image_surface_create(format, w, h)
     data = Int(surface_data(surface))
-    if data == 0 or len(source) < w * h:
+    if data == 0:
         return surface
     end
     stride = Int(surface_stride(surface))
@@ -385,13 +389,25 @@ function pixels_to_surface(pixels, width, height, format):
     return surface
 end
 
-# Rozmazání obrázku na místě: tři krabicové průchody ≈ Gauss se sigmou
-# zhruba radius/2. Cena nezávisí na poloměru, paměť navíc jen jeden řádek.
+# Jen 32bitové pixely (ARGB32, RGB24); A8, A1 a RGB16_565 mají jiný počet
+# bajtů na pixel a jádra by četla a psala mimo obrázek.
+function require_32bit(surface, action):
+    format = Int(surface_format(surface))
+    if format != FORMAT_ARGB32 and format != FORMAT_RGB24:
+        Error(ValueError: action + " supports only FORMAT_ARGB32 and FORMAT_RGB24 surfaces")
+    end
+    return format
+end
+
+# Rozmazání obrázku na místě: tři krabicové průchody ≈ Gauss; dosah je
+# radius pixelů (sigma zhruba radius/3). Cena nezávisí na poloměru, paměť
+# navíc jen jeden řádek.
 function image_surface_blur(surface, radius):
     data = surface_data(surface)
     if data == 0:
         return None
     end
+    call require_32bit(surface, "image_surface_blur")
     call blur_pixels(data, image_surface_get_width(surface), image_surface_get_height(surface), surface_stride(surface), 4, radius)
     call surface_mark_dirty(surface)
     return None
@@ -403,7 +419,8 @@ function image_surface_saturate(surface, factor):
     if data == 0:
         return None
     end
-    call saturate_pixels(data, image_surface_get_width(surface), image_surface_get_height(surface), surface_stride(surface), 4, 2, surface_format(surface) == FORMAT_ARGB32, factor)
+    format = require_32bit(surface, "image_surface_saturate")
+    call saturate_pixels(data, image_surface_get_width(surface), image_surface_get_height(surface), surface_stride(surface), 4, 2, format == FORMAT_ARGB32, factor)
     call surface_mark_dirty(surface)
     return None
 end
@@ -411,11 +428,12 @@ end
 # Jádro rozmazání nad pixely v paměti (cairo i GdkPixbuf): adresa, šířka,
 # výška, bajty na řádek, kanály 3 nebo 4 a poloměr v pixelech.
 function blur_pixels(data, width, height, stride, channels, radius):
-    w = __lsl_unbox_int(width)
-    h = __lsl_unbox_int(height)
-    st = __lsl_unbox_int(stride)
-    ch = __lsl_unbox_int(channels)
-    r = __lsl_unbox_int(radius)
+    # Int() převede i Float poloměr; __lsl_unbox_int by z Floatu udělal adresu.
+    w = Int(width)
+    h = Int(height)
+    st = Int(stride)
+    ch = Int(channels)
+    r = Int(radius)
     if r <= 0 or w <= 0 or h <= 0 or (ch != 3 and ch != 4):
         return 0
     end
@@ -428,7 +446,9 @@ function blur_pixels(data, width, height, stride, channels, radius):
         return 0
     end
     # Tři průchody s poloměrem r/3 dávají dohromady zhruba stejný dosah.
-    part = (r + 2) // 3
+    # Okno nad 65535 pixelů nemá smysl (víc než obrázek) a rozbilo by
+    # převrácenou hodnotu v pevné řádové čárce.
+    part = min((r + 2) // 3, 32767)
     round = 0
     while round < 3:
         call box_pass(data, scratch, w, h, ch, st, ch, part)
@@ -462,16 +482,24 @@ function box_pass(data, scratch, count, lines, step, line_step, channels, radius
         s1 = 0
         s2 = 0
         s3 = 0
-        k = 0 - r
-        while k <= r:
-            i = k
-            if i < 0:
-                i = 0
-            end
-            if i > last:
-                i = last
-            end
-            p = start + i * s
+        # Okno kolem pixelu 0 s opakovanými krajními pixely: první pixel
+        # (r + 1)×, pixely 1..min(r, last) jednou, poslední pixel za koncem
+        # linie tolikrát, kolik okno přesahuje. Cena O(min(r, n)).
+        p = start
+        lead = r + 1
+        s0 = __lsl_qbe_load8(p) * lead
+        s1 = __lsl_qbe_load8(p + 1) * lead
+        s2 = __lsl_qbe_load8(p + 2) * lead
+        if four:
+            s3 = __lsl_qbe_load8(p + 3) * lead
+        end
+        reach = r
+        if reach > last:
+            reach = last
+        end
+        k = 1
+        while k <= reach:
+            p = start + k * s
             s0 = s0 + __lsl_qbe_load8(p)
             s1 = s1 + __lsl_qbe_load8(p + 1)
             s2 = s2 + __lsl_qbe_load8(p + 2)
@@ -479,6 +507,16 @@ function box_pass(data, scratch, count, lines, step, line_step, channels, radius
                 s3 = s3 + __lsl_qbe_load8(p + 3)
             end
             k = k + 1
+        end
+        if r > last:
+            tail = r - last
+            p = start + last * s
+            s0 = s0 + __lsl_qbe_load8(p) * tail
+            s1 = s1 + __lsl_qbe_load8(p + 1) * tail
+            s2 = s2 + __lsl_qbe_load8(p + 2) * tail
+            if four:
+                s3 = s3 + __lsl_qbe_load8(p + 3) * tail
+            end
         end
         i = 0
         q = buffer
@@ -532,15 +570,26 @@ end
 # Jádro sytosti: red = bajtový offset červené (2 u cairo, 0 u GdkPixbuf),
 # premultiplied = barvy jsou předem vynásobené alfou (strop je alfa pixelu).
 function saturate_pixels(data, width, height, stride, channels, red, premultiplied, factor):
-    base = __lsl_unbox_int(data)
-    w = __lsl_unbox_int(width)
-    h = __lsl_unbox_int(height)
-    st = __lsl_unbox_int(stride)
-    ch = __lsl_unbox_int(channels)
-    ro = __lsl_unbox_int(red)
+    base = Int(data)
+    w = Int(width)
+    h = Int(height)
+    st = Int(stride)
+    ch = Int(channels)
+    ro = Int(red)
     bo = 2 - ro
+    if w <= 0 or h <= 0 or (ch != 3 and ch != 4):
+        return 0
+    end
     clamp_alpha = Bool(premultiplied) and ch == 4
-    f = Int(Float(factor) * 256.0)
+    # Faktor 0–256: nad tím už je každá barva na mezi a součin by přetekl.
+    amount = Float(factor)
+    if amount < 0.0:
+        amount = 0.0
+    end
+    if amount > 256.0:
+        amount = 256.0
+    end
+    f = Int(amount * 256.0)
     y = 0
     while y < h:
         p = base + y * st
@@ -579,6 +628,60 @@ function saturate_pixels(data, width, height, stride, channels, red, premultipli
             call __lsl_qbe_store8(p + 1, cg)
             call __lsl_qbe_store8(p + bo, cb)
             p = p + ch
+        end
+        y = y + 1
+    end
+    return 0
+end
+
+# GdkPixbuf RGBA není předem vynásobený alfou: před rozmazáním se barvy
+# vynásobí alfou a po něm vydělí, jinak průhledné pixely (často černé)
+# ztmaví okraje.
+function premultiply_pixels(data, width, height, stride):
+    base = Int(data)
+    w = Int(width)
+    h = Int(height)
+    st = Int(stride)
+    y = 0
+    while y < h:
+        p = base + y * st
+        stop = p + w * 4
+        while p < stop:
+            a = __lsl_qbe_load8(p + 3)
+            if a != 255:
+                call __lsl_qbe_store8(p, __lsl_qbe_udiv(__lsl_qbe_load8(p) * a + 127, 255))
+                call __lsl_qbe_store8(p + 1, __lsl_qbe_udiv(__lsl_qbe_load8(p + 1) * a + 127, 255))
+                call __lsl_qbe_store8(p + 2, __lsl_qbe_udiv(__lsl_qbe_load8(p + 2) * a + 127, 255))
+            end
+            p = p + 4
+        end
+        y = y + 1
+    end
+    return 0
+end
+
+function unpremultiply_pixels(data, width, height, stride):
+    base = Int(data)
+    w = Int(width)
+    h = Int(height)
+    st = Int(stride)
+    y = 0
+    while y < h:
+        p = base + y * st
+        stop = p + w * 4
+        while p < stop:
+            a = __lsl_qbe_load8(p + 3)
+            if a == 0:
+                call __lsl_qbe_store8(p, 0)
+                call __lsl_qbe_store8(p + 1, 0)
+                call __lsl_qbe_store8(p + 2, 0)
+            elif a != 255:
+                half = __lsl_qbe_lshr(a, 1)
+                call __lsl_qbe_store8(p, min(__lsl_qbe_udiv(__lsl_qbe_load8(p) * 255 + half, a), 255))
+                call __lsl_qbe_store8(p + 1, min(__lsl_qbe_udiv(__lsl_qbe_load8(p + 1) * 255 + half, a), 255))
+                call __lsl_qbe_store8(p + 2, min(__lsl_qbe_udiv(__lsl_qbe_load8(p + 2) * 255 + half, a), 255))
+            end
+            p = p + 4
         end
         y = y + 1
     end

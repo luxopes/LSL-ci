@@ -396,20 +396,34 @@ end
 # navíc jeden řádek). Rozmazání po zmenšení (pixbuf_scale_simple) je
 # levnější a výsledek po zvětšení skoro stejný.
 function pixbuf_blur(pixbuf, radius):
-    p = ptr(pixbuf)
-    data = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_pixels"), p)
-    channels = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_n_channels"), p)
-    stride = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_rowstride"), p)
-    return cairo.blur_pixels(data, pixbuf_get_width(p), pixbuf_get_height(p), stride, channels, radius)
+    layout = pixbuf_layout(pixbuf)
+    if layout[4] == 4:
+        call cairo.premultiply_pixels(layout[0], layout[1], layout[2], layout[3])
+    end
+    call cairo.blur_pixels(layout[0], layout[1], layout[2], layout[3], layout[4], radius)
+    if layout[4] == 4:
+        call cairo.unpremultiply_pixels(layout[0], layout[1], layout[2], layout[3])
+    end
+    return None
 end
 
 # Sytost barev pixbufu na místě: 0 = šedá, 1 = beze změny, >1 sytější.
 function pixbuf_saturate(pixbuf, factor):
+    layout = pixbuf_layout(pixbuf)
+    call cairo.saturate_pixels(layout[0], layout[1], layout[2], layout[3], layout[4], 0, False, factor)
+    return None
+end
+
+# [pixely, šířka, výška, bajty na řádek, kanály]; návratové hodnoty C int
+# se ořežou na 32 bitů.
+function pixbuf_layout(pixbuf):
     p = ptr(pixbuf)
     data = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_pixels"), p)
-    channels = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_n_channels"), p)
-    stride = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_rowstride"), p)
-    return cairo.saturate_pixels(data, pixbuf_get_width(p), pixbuf_get_height(p), stride, channels, 0, False, factor)
+    width = __lsl_qbe_s32(__lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_width"), p))
+    height = __lsl_qbe_s32(__lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_height"), p))
+    stride = __lsl_qbe_s32(__lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_rowstride"), p))
+    channels = __lsl_qbe_s32(__lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_n_channels"), p))
+    return [data, width, height, stride, channels]
 end
 
 # Pixbuf do nového obrázku cairo ARGB32 (pak cairo.image_surface_blur apod.).

@@ -2012,7 +2012,7 @@ NATIVE = {
 "__lsl_data_address":["data_address","Int"],"__lsl_mem_unpack":["mem_unpack","Int"],"__lsl_mem_pack":["mem_pack","Int"],
 "__lsl_fd_open":["fd_open","Int"],"__lsl_fd_read":["fd_read","Int"],"__lsl_fd_write":["fd_write","Int"],"__lsl_fd_seek":["fd_seek","Int"],"__lsl_fd_close":["fd_close","Int"],
 "__lsl_fd_socket":["fd_socket","Int"],"__lsl_fd_connect":["fd_connect","Int"],"__lsl_fd_ioctl":["fd_ioctl","Int"],"__lsl_fd_mmap":["fd_mmap","Int"],"__lsl_fd_snapshot":["fd_snapshot","Int"],
-"__lsl_syscall":["syscall","Int"],"__lsl_syscall6":["syscall6","Int"],"__lsl_getenv":["getenv","Any"],"__lsl_sleep":["sleep","None"],"__lsl_isatty":["isatty","Bool"],"__lsl_stdin_eof":["stdin_eof","Bool"],
+"__lsl_syscall":["syscall","Int"],"__lsl_syscall6":["syscall6","Int"],"__lsl_getenv":["getenv","Any"],"__lsl_sleep":["sleep","None"],"__lsl_isatty":["isatty","Bool"],"__lsl_stdin_eof":["stdin_eof","Bool"],"input_eof":["stdin_eof","Bool"],
 "readfile":["readfile","String"],"readbytes":["readbytes","ByteArray"],"writefile":["writefile","None"],"appendfile":["appendfile","None"],"writebytes":["writebytes","None"],
 "run":["run","Int"],"capture":["capture","String"],"capture_status":["capture_status","Int"],"capture_stderr":["capture_stderr","String"],
 "exists":["exists","Bool"],"listdir":["list_directory","List"],"mkdir":["mkdir","Int"],"__lsl_mkdir_private":["mkdir_private","Int"],"__lsl_list_directory":["list_directory","List"],"__lsl_rename":["rename","Int"],"unlink":["unlink","Int"],"rmdir":["rmdir","Int"],"cwd":["cwd","String"],"chdir":["chdir","None"],

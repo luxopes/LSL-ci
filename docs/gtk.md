@@ -323,7 +323,7 @@ i `Int`):
   `pixbuf_copy`, `pixbuf_to_surface` (obrázek cairo ARGB32),
   `cairo_set_source_pixbuf(cr, pixbuf, x, y)` pro kreslení v `draw`.
   Na místě a bez kopie obrázku: `pixbuf_blur(pixbuf, poloměr)` (≈ Gauss,
-  cena nezávisí na poloměru) a `pixbuf_saturate(pixbuf, faktor)` (0 šedá,
+  cena nezávisí na poloměru; průhledné okraje RGBA neztmavnou) a `pixbuf_saturate(pixbuf, faktor)` (0 šedá,
   1 beze změny, víc sytější). Rozmazání zmenšeniny a zvětšení při kreslení
   je nejlevnější cesta k „mléčnému sklu“.
 - Widgety obecně: `widget_show_all`, `widget_show`, `widget_hide`,
@@ -423,8 +423,10 @@ poloměr)`, `arc`, `arc_negative`, `fill`, `fill_preserve`, `stroke`,
 `surface_status`, `surface_destroy`, `set_source_surface`, `create`,
 `destroy`, `status`; konstanta `cairo.PI`.
 
-Hromadně s pixely: `image_surface_blur(surface, poloměr)` (tři krabicové
-průchody ≈ Gauss; cena nezávisí na poloměru, paměť navíc jeden řádek;
+Hromadně s pixely (jen obrázky `FORMAT_ARGB32` a `FORMAT_RGB24`, jiné
+formáty vyvolají `ValueError`): `image_surface_blur(surface, poloměr)` (tři
+krabicové průchody ≈ Gauss, dosah je poloměr pixelů; cena nezávisí na
+poloměru, paměť navíc jeden řádek;
 1920×1080 s poloměrem 30 asi 0,15 s, zmenšenina 120 px pod milisekundu)
 a `image_surface_saturate(surface, faktor)` mění obrázek na místě.
 `surface_data(surface)` (adresa po flush), `surface_stride`,

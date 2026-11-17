@@ -31,7 +31,8 @@ float verze):
   anti-aliased škálovaný text (2x2 supersampling).
 - `mix_color(bottom, top, alpha)` — alpha blend dvou barev.
 - `raster_blur(pixels, w, h, radius)` — rozmazání na místě (tři krabicové
-  průchody ≈ Gauss, cena nezávisí na poloměru, paměť navíc jeden řádek).
+  průchody ≈ Gauss, cena nezávisí na poloměru, paměť navíc jeden řádek; alfa pixelů
+  `0xAARRGGBB` z `cairo.surface_to_intarray` zůstane zachovaná).
 - `raster_saturate(pixels, w, h, factor)` — sytost (0 šedá, 1 beze změny).
 
 Frosted „sklo" se dělá průhledným světlým `raster_round_rect` (alpha ~40)

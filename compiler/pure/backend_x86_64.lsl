@@ -3242,7 +3242,7 @@ function emit_expression(generator, syntax):
                 call assembler.emit(output, x86_64.move_reg_reg(7, 0))
                 call assembler.relative(output, [232], "runtime_isatty")
                 return
-            elif target["name"] == "__lsl_stdin_eof":
+            elif target["name"] == "__lsl_stdin_eof" or target["name"] == "input_eof":
                 call assembler.relative(output, [232], "runtime_stdin_eof")
                 return
             elif target["name"] == "readfile" or target["name"] == "readbytes":

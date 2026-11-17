@@ -526,6 +526,33 @@ function import_failure(name, path, owner_path, owner_source, statement, missing
     call diagnostics.fail(owner_path, line, statement.get("module_column", statement.get("column", 1)), len(name), text, code, message, hint)
 end
 
+# from m load jméno: jméno musí být funkce, třída nebo globál modulu m;
+# jinak by chyba přišla až při použití s vnitřním jménem @lsl_module_N@.
+function require_symbol(entry, statement, owner_path, owner_source):
+    symbol = statement["symbol"]
+    if symbol in entry[1]:
+        return None
+    end
+    lines = String(owner_source).split(chr(10))
+    line = statement.get("line", 1)
+    text = ""
+    if line >= 1 and line <= len(lines):
+        text = lines[line - 1]
+    end
+    column = -1
+    start = text.find(" load ")
+    if start >= 0:
+        offset = text[start + 6:].find(symbol)
+        if offset >= 0:
+            column = start + 6 + offset
+        end
+    end
+    if column < 0:
+        column = statement.get("column", 1) - 1
+    end
+    call diagnostics.fail(owner_path, line, column + 1, len(symbol), text, "E3003", "module '" + statement["module"] + "' has no function, class or global named '" + symbol + "'", "check the spelling; help(\"" + statement["module"] + "\") or lsl man lists what the module provides")
+end
+
 function mentions_system(value):
     if type(value) == "List":
         for item in value:
@@ -635,6 +662,7 @@ function collect_module(name, owner_path, cache, output, source_budget, internal
             if statement["symbol"] == None:
                 call bind_namespace(namespaces, statement["alias"], dependency_entry)
             else:
+                call require_symbol(dependency_entry, statement, path, source)
                 imported_names[statement["alias"]] = dependency_entry[0] + statement["symbol"]
             end
         end
@@ -715,6 +743,7 @@ function link_mode_options(path, source, safety_mode, internal_graph, platform_m
             if statement["symbol"] == None:
                 call bind_namespace(namespaces, statement["alias"], entry)
             else:
+                call require_symbol(entry, statement, path, checked_source)
                 imported_names[statement["alias"]] = entry[0] + statement["symbol"]
             end
         end
