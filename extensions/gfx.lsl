@@ -924,3 +924,99 @@ bit_weights.append(8)
 bit_weights.append(4)
 bit_weights.append(2)
 bit_weights.append(1)
+
+# --- Blur and saturation (frosted glass backgrounds) --------------------
+# raster_blur: three box passes approximate a Gaussian; each pass is a
+# sliding sum, so the cost does not depend on the radius. Extra memory is
+# one line of pixels. Only the 0xRRGGBB channels are blurred.
+function raster_blur(pixels, width, height, radius):
+    data = IntArray(pixels)
+    w = Int(width)
+    h = Int(height)
+    r = Int(radius)
+    if r <= 0 or w <= 0 or h <= 0 or len(data) < w * h:
+        return None
+    end
+    longest = max(w, h)
+    line = IntArray()
+    unsafe:
+        line = __lsl_int_zeros(longest)
+    end
+    part = (r + 2) // 3
+    round = 0
+    while round < 3:
+        call blur_lines(data, line, w, h, 1, w, part)
+        call blur_lines(data, line, h, w, w, 1, part)
+        round += 1
+    end
+    return None
+end
+
+# One box pass over `lines` lines of `count` pixels; `step` is the index
+# distance between pixels of a line, `line_step` between line starts.
+function blur_lines(pixels, scratch, count, lines, step, line_step, radius):
+    data = IntArray(pixels)
+    line = IntArray(scratch)
+    n = Int(count)
+    m = Int(lines)
+    s = Int(step)
+    ls = Int(line_step)
+    r = Int(radius)
+    window = r + r + 1
+    inverse = 16777216 // window
+    last = n - 1
+    index = 0
+    while index < m:
+        start = index * ls
+        sr = 0
+        sg = 0
+        sb = 0
+        k = 0 - r
+        while k <= r:
+            i = min(max(k, 0), last)
+            value = data[start + i * s]
+            sr += (value >> 16) & 255
+            sg += (value >> 8) & 255
+            sb += value & 255
+            k += 1
+        end
+        i = 0
+        while i < n:
+            line[i] = (((sr * inverse + 8388608) >> 24) << 16) | (((sg * inverse + 8388608) >> 24) << 8) | ((sb * inverse + 8388608) >> 24)
+            gone = data[start + max(i - r, 0) * s]
+            come = data[start + min(i + r + 1, last) * s]
+            sr += ((come >> 16) & 255) - ((gone >> 16) & 255)
+            sg += ((come >> 8) & 255) - ((gone >> 8) & 255)
+            sb += (come & 255) - (gone & 255)
+            i += 1
+        end
+        i = 0
+        while i < n:
+            data[start + i * s] = line[i]
+            i += 1
+        end
+        index += 1
+    end
+    return None
+end
+
+# raster_saturate: 0 = grey, 1 = unchanged, >1 more saturated (Float or Int).
+function raster_saturate(pixels, width, height, factor):
+    data = IntArray(pixels)
+    count = min(Int(width) * Int(height), len(data))
+    f = Int(Float(factor) * 256.0)
+    i = 0
+    while i < count:
+        value = data[i]
+        cr = (value >> 16) & 255
+        cg = (value >> 8) & 255
+        cb = value & 255
+        luma = (cr * 77 + cg * 150 + cb * 29) >> 8
+        cr = min(max(luma + (((cr - luma) * f) >> 8), 0), 255)
+        cg = min(max(luma + (((cg - luma) * f) >> 8), 0), 255)
+        cb = min(max(luma + (((cb - luma) * f) >> 8), 0), 255)
+        data[i] = (cr << 16) | (cg << 8) | cb
+        i += 1
+    end
+    return None
+end

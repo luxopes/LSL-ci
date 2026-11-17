@@ -916,7 +916,8 @@ function binary(s,operator,left,right,node=None):
             call jump(s,division_done)
             call mark(s,normal)
             call define(s,quotient,"div("+a+", "+b+")")
-            call define(s,remainder,"rem("+a+", "+b+")")
+            # Zbytek z podílu násobením: druhé dělení (rem) je na x86 drahé.
+            call define(s,remainder,"sub("+a+", "+temp(s,"mul("+quotient+", "+b+")")+")")
             call jump(s,division_done)
             call mark(s,division_done)
             negative = temp(s,"lt("+typed(temp(s,"xor("+a+", "+b+")"),"Int64")+", 0)","w")

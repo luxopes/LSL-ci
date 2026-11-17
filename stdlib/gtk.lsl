@@ -1,10 +1,11 @@
 # lsl: internal-abi
-# lsl: link libgtk-3.so.0 libgdk-3.so.0 libgdk_pixbuf-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0
+# lsl: link libgtk-3.so.0 libgdk-3.so.0 libgdk_pixbuf-2.0.so.0 libcairo.so.2 libgio-2.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0
 # GTK 3 přímo z LSL (cíl linux-x86_64-gnu): program je dynamicky linkovaný
 # proti knihovnám systému a volá je bez mezivrstvy. Hodnoty widgetů jsou
 # surové ukazatele (Int). Obsluhy signálů jsou běžné funkce LSL (most
 # zpětných volání: modul glib). Pravidla psaní viz glib.lsl.
 load glib
+load cairo
 
 # Orientace a zarovnání (GtkOrientation, GtkAlign).
 HORIZONTAL = 0
@@ -201,6 +202,19 @@ function widget_remove_class(widget, name):
     return __lsl_qbe_call2(__lsl_symbol("gtk_style_context_remove_class"), context, cstr(name))
 end
 
+function widget_has_class(widget, name):
+    context = __lsl_qbe_call1(__lsl_symbol("gtk_widget_get_style_context"), ptr(widget))
+    return (__lsl_qbe_call2(__lsl_symbol("gtk_style_context_has_class"), context, cstr(name)) & 255) != 0
+end
+
+# Třída zapnutá nebo vypnutá podle on (stav tlačítka, výběr).
+function widget_set_class(widget, name, on):
+    if on:
+        return widget_add_class(widget, name)
+    end
+    return widget_remove_class(widget, name)
+end
+
 # CSS pro celou obrazovku (GTK_STYLE_PROVIDER_PRIORITY_APPLICATION = 600);
 # vrací provider pro css_remove (přepnutí motivu za běhu).
 function css_load(css):
@@ -364,6 +378,49 @@ end
 function icon_theme_has_icon(name):
     theme = __lsl_qbe_call0(__lsl_symbol("gtk_icon_theme_get_default"))
     return __lsl_qbe_call2(__lsl_symbol("gtk_icon_theme_has_icon"), theme, cstr(name)) != 0
+end
+
+# Zmenšení/zvětšení pixbufu (INTERP_BILINEAR); nový pixbuf, uvolnit unref.
+INTERP_NEAREST = 0
+INTERP_BILINEAR = 2
+
+function pixbuf_scale_simple(pixbuf, width, height, interpolation):
+    return __lsl_qbe_call4(__lsl_symbol("gdk_pixbuf_scale_simple"), ptr(pixbuf), ptr(width), ptr(height), ptr(interpolation))
+end
+
+function pixbuf_copy(pixbuf):
+    return __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_copy"), ptr(pixbuf))
+end
+
+# Rozmazání pixbufu na místě (≈ Gauss, cena nezávisí na poloměru; paměť
+# navíc jeden řádek). Rozmazání po zmenšení (pixbuf_scale_simple) je
+# levnější a výsledek po zvětšení skoro stejný.
+function pixbuf_blur(pixbuf, radius):
+    p = ptr(pixbuf)
+    data = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_pixels"), p)
+    channels = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_n_channels"), p)
+    stride = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_rowstride"), p)
+    return cairo.blur_pixels(data, pixbuf_get_width(p), pixbuf_get_height(p), stride, channels, radius)
+end
+
+# Sytost barev pixbufu na místě: 0 = šedá, 1 = beze změny, >1 sytější.
+function pixbuf_saturate(pixbuf, factor):
+    p = ptr(pixbuf)
+    data = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_pixels"), p)
+    channels = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_n_channels"), p)
+    stride = __lsl_qbe_call1(__lsl_symbol("gdk_pixbuf_get_rowstride"), p)
+    return cairo.saturate_pixels(data, pixbuf_get_width(p), pixbuf_get_height(p), stride, channels, 0, False, factor)
+end
+
+# Pixbuf do nového obrázku cairo ARGB32 (pak cairo.image_surface_blur apod.).
+function pixbuf_to_surface(pixbuf):
+    surface = cairo.image_surface_create(cairo.FORMAT_ARGB32, pixbuf_get_width(pixbuf), pixbuf_get_height(pixbuf))
+    cr = cairo.create(surface)
+    call cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+    call cairo.paint(cr)
+    call cairo.destroy(cr)
+    call cairo.surface_flush(surface)
+    return surface
 end
 
 # Kreslení pixbufu do cairo kontextu (obsluha draw).
@@ -566,6 +623,56 @@ function window_iconify(window):
     return __lsl_qbe_call1(__lsl_symbol("gtk_window_iconify"), ptr(window))
 end
 
+function window_unmaximize(window):
+    return __lsl_qbe_call1(__lsl_symbol("gtk_window_unmaximize"), ptr(window))
+end
+
+function window_deiconify(window):
+    return __lsl_qbe_call1(__lsl_symbol("gtk_window_deiconify"), ptr(window))
+end
+
+# Skutečný stav okna podle správce oken (maximalizace dvojklikem nebo
+# zkratkou se projeví i bez volání window_maximize).
+function window_is_maximized(window):
+    return __lsl_qbe_call1(__lsl_symbol("gtk_window_is_maximized"), ptr(window)) != 0
+end
+
+# Maska WINDOW_STATE_* okna; 0 před realizací (show).
+function window_state(window):
+    gdk = __lsl_qbe_call1(__lsl_symbol("gtk_widget_get_window"), ptr(window))
+    if gdk == 0:
+        return 0
+    end
+    return __lsl_qbe_u32(__lsl_qbe_call1(__lsl_symbol("gdk_window_get_state"), gdk))
+end
+
+function window_is_fullscreen(window):
+    return (window_state(window) & WINDOW_STATE_FULLSCREEN) != 0
+end
+
+# Přesun a změna velikosti okna správcem oken (okno bez dekorací): volá se
+# z obsluhy button-press-event. Správce oken pak okno přichytává k okrajům
+# a přenáší mezi plochami a monitory jako při tažení za rám. Souřadnice
+# jsou vůči obrazovce (event_x_root, event_y_root), čas z event_time.
+function window_begin_move_drag(window, button, x_root, y_root, timestamp):
+    return __lsl_qbe_call5(__lsl_symbol("gtk_window_begin_move_drag"), ptr(window), Int(button), Int(x_root), Int(y_root), Int(timestamp))
+end
+
+function window_begin_resize_drag(window, edge, button, x_root, y_root, timestamp):
+    return __lsl_qbe_call6(__lsl_symbol("gtk_window_begin_resize_drag"), ptr(window), Int(edge), Int(button), Int(x_root), Int(y_root), Int(timestamp))
+end
+
+# Totéž rovnou z události button-press-event.
+function window_drag_from_event(window, event):
+    coords = event_root_coords(event)
+    return window_begin_move_drag(window, event_button(event), coords[0], coords[1], event_time(event))
+end
+
+function window_resize_from_event(window, edge, event):
+    coords = event_root_coords(event)
+    return window_begin_resize_drag(window, edge, event_button(event), coords[0], coords[1], event_time(event))
+end
+
 function window_is_active(window):
     return __lsl_qbe_call1(__lsl_symbol("gtk_window_is_active"), ptr(window)) != 0
 end
@@ -593,6 +700,52 @@ end
 
 function widget_set_app_paintable(widget, paintable):
     return __lsl_qbe_call2(__lsl_symbol("gtk_widget_set_app_paintable"), ptr(widget), ptr(paintable))
+end
+
+# Průhledné okno najednou: RGBA visual (jen s kompozitorem) a vlastní
+# kreslení pozadí. True, když průhlednost opravdu funguje.
+function window_set_rgba(window):
+    composited = screen_is_composited()
+    if composited:
+        call widget_set_rgba_visual(window)
+    end
+    call widget_set_app_paintable(window, True)
+    return composited
+end
+
+# Tvar okna se zaoblenými rohy (i bez kompozitoru: rohy jsou opravdu
+# vystřižené). Volat po změně velikosti (size-allocate).
+function widget_shape_rounded(widget, width, height, radius):
+    w = max(1, Int(width))
+    h = max(1, Int(height))
+    surface = cairo.image_surface_create(3, w, h)
+    cr = cairo.create(surface)
+    call cairo.rounded_rectangle(cr, 0, 0, w, h, radius)
+    call cairo.fill(cr)
+    call cairo.destroy(cr)
+    region = __lsl_qbe_call1(__lsl_symbol("gdk_cairo_region_create_from_surface"), ptr(surface))
+    call __lsl_qbe_call2(__lsl_symbol("gtk_widget_shape_combine_region"), ptr(widget), region)
+    call __lsl_qbe_call1(__lsl_symbol("cairo_region_destroy"), region)
+    call cairo.surface_destroy(surface)
+    return None
+end
+
+# Oblast, která přijímá myš (zbytek propouští kliky dál); w < 0 = celý widget.
+function widget_input_rect(widget, x, y, width, height):
+    if Int(width) < 0:
+        call __lsl_qbe_call2(__lsl_symbol("gtk_widget_input_shape_combine_region"), ptr(widget), 0)
+        return None
+    end
+    cells = __lsl_byte_zeros(16)
+    data = glib.array_data(cells)
+    call __lsl_qbe_store32(data, Int(x))
+    call __lsl_qbe_store32(data + 4, Int(y))
+    call __lsl_qbe_store32(data + 8, Int(width))
+    call __lsl_qbe_store32(data + 12, Int(height))
+    region = __lsl_qbe_call1(__lsl_symbol("cairo_region_create_rectangle"), data)
+    call __lsl_qbe_call2(__lsl_symbol("gtk_widget_input_shape_combine_region"), ptr(widget), region)
+    call __lsl_qbe_call1(__lsl_symbol("cairo_region_destroy"), region)
+    return None
 end
 
 function screen_is_composited():
@@ -726,6 +879,25 @@ ENTER_NOTIFY_MASK = 4096
 LEAVE_NOTIFY_MASK = 8192
 SCROLL_MASK = 2097152
 SMOOTH_SCROLL_MASK = 8388608
+# GdkWindowEdge pro window_begin_resize_drag
+EDGE_NORTH_WEST = 0
+EDGE_NORTH = 1
+EDGE_NORTH_EAST = 2
+EDGE_WEST = 3
+EDGE_EAST = 4
+EDGE_SOUTH_WEST = 5
+EDGE_SOUTH = 6
+EDGE_SOUTH_EAST = 7
+# GdkWindowState (window-state-event, window_state)
+WINDOW_STATE_WITHDRAWN = 1
+WINDOW_STATE_ICONIFIED = 2
+WINDOW_STATE_MAXIMIZED = 4
+WINDOW_STATE_STICKY = 8
+WINDOW_STATE_FULLSCREEN = 16
+WINDOW_STATE_ABOVE = 32
+WINDOW_STATE_BELOW = 64
+WINDOW_STATE_FOCUSED = 128
+WINDOW_STATE_TILED = 256
 # GdkScrollDirection
 SCROLL_UP = 0
 SCROLL_DOWN = 1
@@ -770,6 +942,30 @@ end
 
 function event_y(event):
     return __lsl_float_from_bits(__lsl_qbe_load64(ptr(event) + 32))
+end
+
+# Souřadnice události vůči obrazovce [x, y] (Float) přes
+# gdk_event_get_root_coords; [0.0, 0.0] u události bez souřadnic.
+function event_root_coords(event):
+    cells = __lsl_byte_zeros(16)
+    data = glib.array_data(cells)
+    if (__lsl_qbe_call3(__lsl_symbol("gdk_event_get_root_coords"), ptr(event), data, data + 8) & 255) == 0:
+        return [0.0, 0.0]
+    end
+    return [__lsl_float_from_bits(__lsl_qbe_load64(data)), __lsl_float_from_bits(__lsl_qbe_load64(data + 8))]
+end
+
+function event_x_root(event):
+    return event_root_coords(event)[0]
+end
+
+function event_y_root(event):
+    return event_root_coords(event)[1]
+end
+
+# window-state-event: [změněné bity, nový stav] (masky WINDOW_STATE_*).
+function event_window_state(event):
+    return [__lsl_qbe_u32(__lsl_qbe_load32(ptr(event) + 20)), __lsl_qbe_u32(__lsl_qbe_load32(ptr(event) + 24))]
 end
 
 function event_button(event):

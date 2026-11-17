@@ -241,9 +241,38 @@ i `Int`):
   `window_get_position`, `window_present`, `window_present_with_time(okno,
   gtk.get_current_event_time())`, `window_stick`, `window_close`,
   `window_fullscreen/unfullscreen`, `window_maximize`, `window_iconify`,
-  `window_is_active`, `window_set_default`; průhledné pozadí
-  `widget_set_rgba_visual(okno)` + `widget_set_app_paintable`
-  (`screen_is_composited()` říká, zda kompozitor běží).
+  `window_unmaximize`, `window_deiconify`, `window_is_active`,
+  `window_set_default`; průhledné pozadí
+  `widget_set_rgba_visual(okno)` + `widget_set_app_paintable`, obojí
+  najednou `window_set_rgba(okno)` (vrací `True`, když kompozitor běží;
+  `screen_is_composited()`).
+- Okno bez dekorací: `window_begin_move_drag(okno, tlačítko, x_root,
+  y_root, čas)` a `window_begin_resize_drag(okno, hrana, tlačítko, x_root,
+  y_root, čas)` (hrany `gtk.EDGE_NORTH_WEST` … `EDGE_SOUTH_EAST`) předají
+  tažení správci oken, takže se okno přichytává k okrajům a jde přetáhnout
+  na jinou plochu nebo monitor; z obsluhy `button-press-event` stačí
+  `window_drag_from_event(okno, event)` nebo
+  `window_resize_from_event(okno, gtk.EDGE_SOUTH_EAST, event)`. Tvar se
+  zaoblenými rohy `widget_shape_rounded(okno, šířka, výška, poloměr)`
+  (rohy jsou vystřižené i bez kompozitoru; volat po změně velikosti),
+  oblast pro myš `widget_input_rect(widget, x, y, šířka, výška)` (`-1` =
+  celý widget).
+- Stav okna: `window_is_maximized(okno)`, `window_is_fullscreen`,
+  `window_state(okno)` (maska `gtk.WINDOW_STATE_MAXIMIZED`, `FULLSCREEN`,
+  `ICONIFIED`, `FOCUSED`, `TILED`, …) odpovídají skutečnosti i po
+  maximalizaci správcem oken (dvojklik, zkratka). Signál
+  `window-state-event` čte `event_window_state(event)` → `[změněné bity,
+  nový stav]`:
+
+  ```
+  function on_state(event, window):
+      change = gtk.event_window_state(event)
+      if (change[0] & gtk.WINDOW_STATE_MAXIMIZED) != 0:
+          call gtk.widget_set_class(window, "maximized", (change[1] & gtk.WINDOW_STATE_MAXIMIZED) != 0)
+      end
+      return False
+  end
+  ```
 - Kontejnery: `box_new(orientace, mezera)`, `box_pack_start/end(box, dítě,
   expand, fill, padding)`, `box_set_homogeneous`, `box_set_spacing`,
   `box_reorder_child`, `grid_new`, `grid_attach(mřížka, dítě, sloupec,
@@ -290,7 +319,13 @@ i `Int`):
   `image_set_pixel_size`, `image_clear`, `icon_theme_has_icon(jméno)`,
   `pixbuf_new_from_file(cesta)`, `pixbuf_new_from_file_at_scale(cesta,
   šířka, výška, zachovat_poměr)` (0 při chybě), `pixbuf_get_width/height`,
+  `pixbuf_scale_simple(pixbuf, šířka, výška, gtk.INTERP_BILINEAR)`,
+  `pixbuf_copy`, `pixbuf_to_surface` (obrázek cairo ARGB32),
   `cairo_set_source_pixbuf(cr, pixbuf, x, y)` pro kreslení v `draw`.
+  Na místě a bez kopie obrázku: `pixbuf_blur(pixbuf, poloměr)` (≈ Gauss,
+  cena nezávisí na poloměru) a `pixbuf_saturate(pixbuf, faktor)` (0 šedá,
+  1 beze změny, víc sytější). Rozmazání zmenšeniny a zvětšení při kreslení
+  je nejlevnější cesta k „mléčnému sklu“.
 - Widgety obecně: `widget_show_all`, `widget_show`, `widget_hide`,
   `widget_set_visible`, `widget_get_visible`, `widget_is_visible`,
   `widget_destroy`, `widget_realize`, `widget_set_size_request`,
@@ -300,6 +335,7 @@ i `Int`):
   `widget_set_margins(widget, začátek, konec, nahoře, dole)`,
   `widget_set_sensitive`, `widget_set_tooltip`, `widget_set_tooltip_markup`,
   `widget_set_name`, `widget_add_class`, `widget_remove_class`,
+  `widget_set_class(widget, třída, zapnuto)`, `widget_has_class`,
   `widget_grab_focus`, `widget_set_can_focus`, `widget_set_can_default`,
   `widget_get_parent`, `widget_get_toplevel`, `widget_get_window`,
   `widget_add_events(widget, gtk.BUTTON_PRESS_MASK + gtk.SCROLL_MASK)`,
@@ -332,7 +368,15 @@ celá čísla). Události čtou pomocné funkce: `event_key_keyval(event)`
 `motion-notify-event` a `scroll-event` `event_x/y(event)` (Float),
 `event_button`, `event_button_state`, `event_is_double_click`,
 `event_time`, `event_scroll_direction` (`gtk.SCROLL_UP/DOWN/SMOOTH`),
-`event_scroll_deltas`. Obsluha, která událost vyřídila, vrátí `True`.
+`event_scroll_deltas`; souřadnice vůči obrazovce `event_root_coords(event)`
+(`[x, y]` přes `gdk_event_get_root_coords`), `event_x_root`,
+`event_y_root`. Obsluha, která událost vyřídila, vrátí `True`.
+
+Systémové téma GTK stylizuje běžné třídy jako `.sidebar`, `.title`,
+`.card`, `.view`, `.background`, `.flat` nebo `.toolbar` (pozadí, okraje,
+barvy podle motivu). Vlastní CSS se s nimi potká a výsledek se liší téma od
+tématu, proto vlastní třídy pojmenovávej s předponou aplikace
+(`.nic-side`, `.nic-title`).
 
 ## Moduly `cairo` a `pango`: kreslení
 
@@ -379,6 +423,19 @@ poloměr)`, `arc`, `arc_negative`, `fill`, `fill_preserve`, `stroke`,
 `surface_status`, `surface_destroy`, `set_source_surface`, `create`,
 `destroy`, `status`; konstanta `cairo.PI`.
 
+Hromadně s pixely: `image_surface_blur(surface, poloměr)` (tři krabicové
+průchody ≈ Gauss; cena nezávisí na poloměru, paměť navíc jeden řádek;
+1920×1080 s poloměrem 30 asi 0,15 s, zmenšenina 120 px pod milisekundu)
+a `image_surface_saturate(surface, faktor)` mění obrázek na místě.
+`surface_data(surface)` (adresa po flush), `surface_stride`,
+`surface_format`, `surface_flush`, `surface_mark_dirty` (po vlastním
+zápisu do dat). `surface_to_intarray(surface)` dá `IntArray` prvků
+`0xAARRGGBB` (barva vynásobená alfou) pro `gfx.raster_*` a
+`intarray_to_surface(pixely, šířka, výška)` vrátí nový obrázek ARGB32;
+pixely gfx bez alfy (`0xRRGGBB`) bere `intarray_to_rgb_surface`. Prvek
+`IntArray` má 8 bajtů, kopie tedy zabere dvojnásobek obrázku; kde stačí
+rozmazání nebo sytost, je úprava na místě úspornější.
+
 Pango: `cairo_create_layout(cr)`, `layout_set_text`, `layout_set_markup`,
 `layout_set_font(layout, "Sans Bold 12")`, `layout_set_width/height`
 (pixely, -1 bez omezení), `layout_set_ellipsize` (`pango.ELLIPSIZE_END`),
@@ -407,7 +464,8 @@ funkci (`g_object_set` s vlastností typu double) takto předat nelze.
 
 `tests/gnu/glib_conformance.lsl`, `glib_more_conformance.lsl`,
 `gio_conformance.lsl`, `gio_values_conformance.lsl`, `gtk_conformance.lsl`,
-`gtk_widgets_conformance.lsl` a `cairo_conformance.lsl` (bez displeje)
+`gtk_widgets_conformance.lsl`, `gtk_window_conformance.lsl` a
+`cairo_conformance.lsl` (bez displeje)
 běží jen na cíli `linux-x86_64-gnu`
 (`tools/ci/target_tests.py`, `tests/cross_targets.py`); bez sběrnice
 relace a displeje se spustí znovu pod `dbus-run-session` a `xvfb-run`,

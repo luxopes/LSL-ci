@@ -297,3 +297,290 @@ function image_surface_pixel(surface, x, y):
     stride = __lsl_qbe_call1(__lsl_symbol("cairo_image_surface_get_stride"), ptr(surface))
     return __lsl_qbe_u32(__lsl_qbe_load32(data + ptr(y) * stride + ptr(x) * 4))
 end
+
+# --- hromadná práce s pixely ---
+# Obrázek ARGB32 (FORMAT_ARGB32) má v paměti řádky po stride bajtech, pixel
+# jako 32bitové slovo 0xAARRGGBB s barvou předem vynásobenou alfou. Po
+# zápisu do dat vlastním kódem zavolej surface_mark_dirty.
+
+function surface_flush(surface):
+    return __lsl_qbe_call1(__lsl_symbol("cairo_surface_flush"), ptr(surface))
+end
+
+function surface_mark_dirty(surface):
+    return __lsl_qbe_call1(__lsl_symbol("cairo_surface_mark_dirty"), ptr(surface))
+end
+
+# Adresa pixelů obrázku (po flush), 0 u jiného než obrázkového povrchu.
+function surface_data(surface):
+    call surface_flush(surface)
+    return __lsl_qbe_call1(__lsl_symbol("cairo_image_surface_get_data"), ptr(surface))
+end
+
+function surface_stride(surface):
+    return __lsl_qbe_call1(__lsl_symbol("cairo_image_surface_get_stride"), ptr(surface))
+end
+
+function surface_format(surface):
+    return __lsl_qbe_call1(__lsl_symbol("cairo_image_surface_get_format"), ptr(surface))
+end
+
+# Pixely obrázku do IntArray (řádek za řádkem, šířka × výška prvků
+# 0xAARRGGBB) pro gfx.raster_*. Pozor na paměť: prvek má 8 bajtů, tedy
+# dvojnásobek obrázku; úpravy přímo v obrázku (image_surface_blur,
+# image_surface_saturate) žádnou kopii nedělají.
+function surface_to_intarray(surface):
+    width = Int(image_surface_get_width(surface))
+    height = Int(image_surface_get_height(surface))
+    data = Int(surface_data(surface))
+    pixels = __lsl_int_zeros(width * height)
+    if data == 0:
+        return pixels
+    end
+    stride = Int(surface_stride(surface))
+    row = 0
+    while row < height:
+        call __lsl_mem_unpack(pixels, row * width, data + row * stride, width)
+        row = row + 1
+    end
+    return pixels
+end
+
+# IntArray (nebo seznam) šířka × výška (0xAARRGGBB, předem vynásobené alfou) do nového
+# obrázku ARGB32. Pixely gfx bez alfy (0xRRGGBB) dej do intarray_to_rgb_surface.
+function intarray_to_surface(pixels, width, height):
+    return pixels_to_surface(pixels, width, height, FORMAT_ARGB32)
+end
+
+# Totéž do obrázku RGB24 (horní bajt se nečte), pro plochy gfx.
+function intarray_to_rgb_surface(pixels, width, height):
+    return pixels_to_surface(pixels, width, height, FORMAT_RGB24)
+end
+
+function pixels_to_surface(pixels, width, height, format):
+    if type(pixels) == "List":
+        values = __lsl_int_zeros(len(pixels))
+        index = 0
+        for value in pixels:
+            values[index] = Int(value)
+            index = index + 1
+        end
+        pixels = values
+    end
+    source = IntArray(pixels)
+    w = Int(width)
+    h = Int(height)
+    surface = image_surface_create(format, w, h)
+    data = Int(surface_data(surface))
+    if data == 0 or len(source) < w * h:
+        return surface
+    end
+    stride = Int(surface_stride(surface))
+    row = 0
+    while row < h:
+        call __lsl_mem_pack(data + row * stride, source, row * w, 0, w)
+        row = row + 1
+    end
+    call surface_mark_dirty(surface)
+    return surface
+end
+
+# Rozmazání obrázku na místě: tři krabicové průchody ≈ Gauss se sigmou
+# zhruba radius/2. Cena nezávisí na poloměru, paměť navíc jen jeden řádek.
+function image_surface_blur(surface, radius):
+    data = surface_data(surface)
+    if data == 0:
+        return None
+    end
+    call blur_pixels(data, image_surface_get_width(surface), image_surface_get_height(surface), surface_stride(surface), 4, radius)
+    call surface_mark_dirty(surface)
+    return None
+end
+
+# Sytost barev na místě: 0 = šedá, 1 = beze změny, 1.5 = sytější.
+function image_surface_saturate(surface, factor):
+    data = surface_data(surface)
+    if data == 0:
+        return None
+    end
+    call saturate_pixels(data, image_surface_get_width(surface), image_surface_get_height(surface), surface_stride(surface), 4, 2, surface_format(surface) == FORMAT_ARGB32, factor)
+    call surface_mark_dirty(surface)
+    return None
+end
+
+# Jádro rozmazání nad pixely v paměti (cairo i GdkPixbuf): adresa, šířka,
+# výška, bajty na řádek, kanály 3 nebo 4 a poloměr v pixelech.
+function blur_pixels(data, width, height, stride, channels, radius):
+    w = __lsl_unbox_int(width)
+    h = __lsl_unbox_int(height)
+    st = __lsl_unbox_int(stride)
+    ch = __lsl_unbox_int(channels)
+    r = __lsl_unbox_int(radius)
+    if r <= 0 or w <= 0 or h <= 0 or (ch != 3 and ch != 4):
+        return 0
+    end
+    longest = w
+    if h > longest:
+        longest = h
+    end
+    scratch = __lsl_qbe_call1(__lsl_symbol("malloc"), longest * 4)
+    if scratch == 0:
+        return 0
+    end
+    # Tři průchody s poloměrem r/3 dávají dohromady zhruba stejný dosah.
+    part = (r + 2) // 3
+    round = 0
+    while round < 3:
+        call box_pass(data, scratch, w, h, ch, st, ch, part)
+        call box_pass(data, scratch, h, w, st, ch, ch, part)
+        round = round + 1
+    end
+    call __lsl_qbe_call1(__lsl_symbol("free"), scratch)
+    return 0
+end
+
+# Jeden krabicový průchod po liniích (řádcích nebo sloupcích): count pixelů
+# po step bajtech, lines linií po line_step bajtech. Posuvný součet; dělení
+# oknem je násobení převrácenou hodnotou v pevné řádové čárce (2^24).
+function box_pass(data, scratch, count, lines, step, line_step, channels, radius):
+    base = __lsl_unbox_int(data)
+    buffer = __lsl_unbox_int(scratch)
+    n = __lsl_unbox_int(count)
+    m = __lsl_unbox_int(lines)
+    s = __lsl_unbox_int(step)
+    ls = __lsl_unbox_int(line_step)
+    ch = __lsl_unbox_int(channels)
+    r = __lsl_unbox_int(radius)
+    window = r + r + 1
+    inverse = 16777216 // window
+    last = n - 1
+    four = ch == 4
+    line = 0
+    while line < m:
+        start = base + line * ls
+        s0 = 0
+        s1 = 0
+        s2 = 0
+        s3 = 0
+        k = 0 - r
+        while k <= r:
+            i = k
+            if i < 0:
+                i = 0
+            end
+            if i > last:
+                i = last
+            end
+            p = start + i * s
+            s0 = s0 + __lsl_qbe_load8(p)
+            s1 = s1 + __lsl_qbe_load8(p + 1)
+            s2 = s2 + __lsl_qbe_load8(p + 2)
+            if four:
+                s3 = s3 + __lsl_qbe_load8(p + 3)
+            end
+            k = k + 1
+        end
+        i = 0
+        q = buffer
+        while i < n:
+            call __lsl_qbe_store8(q, __lsl_qbe_lshr(s0 * inverse + 8388608, 24))
+            call __lsl_qbe_store8(q + 1, __lsl_qbe_lshr(s1 * inverse + 8388608, 24))
+            call __lsl_qbe_store8(q + 2, __lsl_qbe_lshr(s2 * inverse + 8388608, 24))
+            gone = i - r
+            if gone < 0:
+                gone = 0
+            end
+            come = i + r + 1
+            if come > last:
+                come = last
+            end
+            po = start + gone * s
+            pc = start + come * s
+            s0 = s0 + __lsl_qbe_load8(pc) - __lsl_qbe_load8(po)
+            s1 = s1 + __lsl_qbe_load8(pc + 1) - __lsl_qbe_load8(po + 1)
+            s2 = s2 + __lsl_qbe_load8(pc + 2) - __lsl_qbe_load8(po + 2)
+            if four:
+                call __lsl_qbe_store8(q + 3, __lsl_qbe_lshr(s3 * inverse + 8388608, 24))
+                s3 = s3 + __lsl_qbe_load8(pc + 3) - __lsl_qbe_load8(po + 3)
+            end
+            q = q + ch
+            i = i + 1
+        end
+        if s == ch:
+            call __lsl_qbe_call3(__lsl_symbol("memcpy"), start, buffer, n * ch)
+        else:
+            i = 0
+            q = buffer
+            p = start
+            while i < n:
+                if four:
+                    call __lsl_qbe_store32(p, __lsl_qbe_load32(q))
+                else:
+                    call __lsl_qbe_store16(p, __lsl_qbe_load16(q))
+                    call __lsl_qbe_store8(p + 2, __lsl_qbe_load8(q + 2))
+                end
+                q = q + ch
+                p = p + s
+                i = i + 1
+            end
+        end
+        line = line + 1
+    end
+    return 0
+end
+
+# Jádro sytosti: red = bajtový offset červené (2 u cairo, 0 u GdkPixbuf),
+# premultiplied = barvy jsou předem vynásobené alfou (strop je alfa pixelu).
+function saturate_pixels(data, width, height, stride, channels, red, premultiplied, factor):
+    base = __lsl_unbox_int(data)
+    w = __lsl_unbox_int(width)
+    h = __lsl_unbox_int(height)
+    st = __lsl_unbox_int(stride)
+    ch = __lsl_unbox_int(channels)
+    ro = __lsl_unbox_int(red)
+    bo = 2 - ro
+    clamp_alpha = Bool(premultiplied) and ch == 4
+    f = Int(Float(factor) * 256.0)
+    y = 0
+    while y < h:
+        p = base + y * st
+        stop = p + w * ch
+        while p < stop:
+            cr = __lsl_qbe_load8(p + ro)
+            cg = __lsl_qbe_load8(p + 1)
+            cb = __lsl_qbe_load8(p + bo)
+            top = 255
+            if clamp_alpha:
+                top = __lsl_qbe_load8(p + 3)
+            end
+            luma = __lsl_qbe_ashr(cr * 77 + cg * 150 + cb * 29, 8)
+            cr = luma + __lsl_qbe_ashr((cr - luma) * f, 8)
+            cg = luma + __lsl_qbe_ashr((cg - luma) * f, 8)
+            cb = luma + __lsl_qbe_ashr((cb - luma) * f, 8)
+            if cr < 0:
+                cr = 0
+            end
+            if cr > top:
+                cr = top
+            end
+            if cg < 0:
+                cg = 0
+            end
+            if cg > top:
+                cg = top
+            end
+            if cb < 0:
+                cb = 0
+            end
+            if cb > top:
+                cb = top
+            end
+            call __lsl_qbe_store8(p + ro, cr)
+            call __lsl_qbe_store8(p + 1, cg)
+            call __lsl_qbe_store8(p + bo, cb)
+            p = p + ch
+        end
+        y = y + 1
+    end
+    return 0
+end

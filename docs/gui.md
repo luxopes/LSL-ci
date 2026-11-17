@@ -30,9 +30,16 @@ float verze):
 - `raster_text_aa(pixels, w, h, x, y, text, color, alpha, scale)` —
   anti-aliased škálovaný text (2x2 supersampling).
 - `mix_color(bottom, top, alpha)` — alpha blend dvou barev.
+- `raster_blur(pixels, w, h, radius)` — rozmazání na místě (tři krabicové
+  průchody ≈ Gauss, cena nezávisí na poloměru, paměť navíc jeden řádek).
+- `raster_saturate(pixels, w, h, factor)` — sytost (0 šedá, 1 beze změny).
 
 Frosted „sklo" se dělá průhledným světlým `raster_round_rect` (alpha ~40)
 nad gradientním pozadím — gradient prosvítá a působí jako matné sklo.
+Opravdové mléčné sklo: rozmazaná (`raster_blur`) a mírně sytější
+(`raster_saturate(…, 1.3)`) kopie pozadí pod panelem. V GTK aplikaci totéž
+dělají přímo nad obrázkem cairo `cairo.image_surface_blur` a
+`image_surface_saturate` bez kopie do `IntArray` (viz `lsl man gtk`).
 
 ## Styl přes CSS (css)
 
@@ -193,6 +200,8 @@ tagged dispatchu (~400x rozdíl). Orientační časy na x86_64:
 - `fill_rect` 640x360: ~0.18 ms; `clear` 1920x1080: ~3.7 ms
 - `text` 33 znaků: ~0.18 ms; `blit` 1920x1080 (celý): ~5.6 ms
 - `raster_round_rect` 74x74 (AA + alpha, fixed-point): ~0.45 ms
+- `raster_blur` 120x80, poloměr 8: ~1.2 ms; 1920x1080, poloměr 30: ~0.3 s
+- `raster_saturate` 1920x1080: ~40 ms
 - `present`: framebuffer 1920x1080 ~6.3 ms (bez kernelů ~24 ms); X11
   okno 640x400 pod 2 ms
 
