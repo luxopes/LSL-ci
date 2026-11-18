@@ -506,6 +506,13 @@ function write_file_with(path, content, mode, owner, group, tools):
             Error(SystemError: "chown temporary file failed with status " + String(status))
         end
     end
+    # mv do existujícího adresáře (nebo odkazu na něj) by soubor přesunul
+    # dovnitř místo náhrady; "path/." existuje jen u adresáře.
+    if exists(path + "/."):
+        call unlink(temporary)
+        call rmdir(temporary_directory)
+        Error(SystemError: "file path is a directory: " + path)
+    end
     status = os.run_argv_clean(tools["mv"], ["-f", "--", temporary, path])
     if status != 0:
         call unlink(temporary)

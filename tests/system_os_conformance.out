@@ -29,6 +29,9 @@ True
 file -p|--|/tmp/lsl-system-directory
 file 0750|--|/tmp/lsl-system-directory
 True
+file -p|--|/tmp
+file 0644|--|/tmp/lsl-.system-directory-target.lux.ABC123/content
+True [] False
 mount -p|--|/tmp/lsl-system-mount
 mount -t|ext4|-o|rw,noatime|--|/dev/vdb1|/tmp/lsl-system-mount
 True

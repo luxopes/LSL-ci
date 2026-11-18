@@ -1,0 +1,135 @@
+{
+  "complete": true,
+  "commands": [
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/bootstrap-frontend",
+        "compiler/pure/lslc_qbe.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend2",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/bootstrap-backend"
+      ],
+      "seconds": 5.087847439979669,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend2",
+        "compiler/pure/lslc_qbe.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/bootstrap-backend"
+      ],
+      "seconds": 5.016133932978846,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "build/dependencies/LuxIR/lsl/luxir.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir2",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/bootstrap-backend"
+      ],
+      "seconds": 52.70507565501612,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "build/dependencies/LuxIR/lsl/luxir.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir2"
+      ],
+      "seconds": 52.27877070198883,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "--unsafe",
+        "compiler/pure/lslc_direct.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/lslc-direct",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3"
+      ],
+      "seconds": 4.9715041519957595,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "--unsafe",
+        "compiler/pure/cli.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/lsl-cli",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3"
+      ],
+      "seconds": 7.724331885983702,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "--unsafe",
+        "compiler/pure/install.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/lsl-install",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3"
+      ],
+      "seconds": 0.6914980819856282,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "--unsafe",
+        "stdlib/configure.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/lsl-configure",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3"
+      ],
+      "seconds": 0.4525782609998714,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/antonin/Projects/LSL/lsl/build/release-build/frontend3",
+        "--unsafe",
+        "tests/test_runner.lsl",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/lsl-test",
+        "/home/antonin/Projects/LSL/lsl/build/release-build/luxir3"
+      ],
+      "seconds": 1.0383644270186778,
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "bootstrap": {
+    "frontend_sha256": "54d53d22519f18ea7f4142503b52ddb8c7d35ed9b1c77aa00ebac1c8cef43988",
+    "backend_sha256": "1bf3d0acb91dcfa8f4c962a5a83eb0f84cfeafaae05aadcf4772c5328ef9a895"
+  },
+  "frontend_fixed_point": true,
+  "backend_fixed_point": true,
+  "artifacts": {
+    "compiler/pure/lslc-qbe": "889acc0e3e416490c0d9d642abc0463a10b792d14d2819dd4e2cac4cdb04f330",
+    "compiler/lslc": "889acc0e3e416490c0d9d642abc0463a10b792d14d2819dd4e2cac4cdb04f330",
+    "compiler/pure/luxir": "59fca33f657bc27a3296d5dd0a360288df8afe86a32619b2599a8b5a3d3ed6d5",
+    "compiler/pure/lslc-direct": "b5d3d02ed10bb61f419947a9c1667c1befe32a4450f794cbe208d17d1a7ca240",
+    "compiler/pure/lsl-cli": "8ef571fdbce78d177a9ef5f8949ae85b04cce12125ae06d91c082272c605eb61",
+    "compiler/pure/lsl-install": "9b8ba6064489739c91ea0834baeded89f6be367e9757bf6d0477baf648c7b0e5",
+    "compiler/pure/lsl-configure": "3d62676c76011b66086b6f473ea9989248f50ec822aa4ac13305ef8050059a4b",
+    "tests/lsl-test": "ec3edc209e0be2cdd3e9a6f58a856e66cce976208261a0389af2d132854fb5c4",
+    "lsl": "8ef571fdbce78d177a9ef5f8949ae85b04cce12125ae06d91c082272c605eb61"
+  }
+}

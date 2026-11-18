@@ -259,7 +259,8 @@ function send_fd(handle, payload, count, descriptor):
         call u_put_word(msg, platform.MSGHDR_CONTROL, u_address(ctrl))
         call u_put_word(msg, platform.MSGHDR_CONTROLLEN, platform.CMSG_FD_SPACE)
     end
-    return __lsl_syscall(SYS_SENDMSG, Int(handle), u_address(msg), 0, 0)
+    # MSG_NOSIGNAL: klient, který se odpojil, vrátí -EPIPE místo SIGPIPE.
+    return __lsl_syscall(SYS_SENDMSG, Int(handle), u_address(msg), platform.MSG_NOSIGNAL, 0)
 end
 
 function send_bytes(handle, payload, count):
@@ -294,7 +295,8 @@ function send_from_fd(handle, payload, offset, count, descriptor):
         call u_put_word(msg, platform.MSGHDR_CONTROL, u_address(ctrl))
         call u_put_word(msg, platform.MSGHDR_CONTROLLEN, platform.CMSG_FD_SPACE)
     end
-    return __lsl_syscall(SYS_SENDMSG, Int(handle), u_address(msg), 0, 0)
+    # MSG_NOSIGNAL: klient, který se odpojil, vrátí -EPIPE místo SIGPIPE.
+    return __lsl_syscall(SYS_SENDMSG, Int(handle), u_address(msg), platform.MSG_NOSIGNAL, 0)
 end
 
 function send_from(handle, payload, offset, count):

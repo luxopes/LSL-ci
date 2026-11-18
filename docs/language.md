@@ -482,6 +482,8 @@ Vestavěný modul `lux` exportuje `version`, `language` a `l` (alias `type`). Da
 - čas: `clock()` — čitelný String `YYYY-MM-DD HH:MM:SS UTC`; `monotonic()` — monotónní sekundy jako Float; modul `time` přidává Unix timestamp a `sleep`
 - procesy: `system(command)` — vestavěný alias `os.run(command)` bez `load os`; String nebo argv List, hledání v PATH, návratový exit status, bez shell expanze
 - soubory UTF-8: `readfile(path)`, `writefile(path, value)`, `appendfile(path, value)`, `exists(path)`
+  (`writefile` zapisuje na místě: zkrátí soubor a zapíše data, takže přerušený
+  zápis nechá soubor neúplný; atomickou náhradu dělá `system.write_file`)
 - Linux/POSIX filesystem: `cwd()`, `chdir(path)`, `mkdir(path)`, `remove_path(path)`
 - proces: globální `args`, `arg(index)`, `arg_count()`, `run(program, arguments)`; modul `os` přidává bezpečné command String/List API a PATH lookup; dále `capture(program, arguments)`, `capture_stream(program, arguments, callback)`, `capture_input(program, arguments, input_text)`, `capture_status()`, `exit(status)`; `process.capture_result`/`process.capture_input_result` vrací `{stdout, stderr, status, ok}` a `process.check`/`process.check_input` vyvolá `ProcessError`; status je exit code, pro signál `128 + signal`, při selhání fork/wait 126 a při selhání exec 127
 - environment: pouze přes modul `env` — `env.get(name, default=None)`, `env.has(name)`, `env.require(name)`; v pure config režimu není dostupný

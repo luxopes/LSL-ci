@@ -36,6 +36,7 @@ SOCK_STREAM = 1
 SOCK_NONBLOCK = 0
 SOCK_CLOEXEC = 0
 SOL_SOCKET = 65535
+SO_NOSIGPIPE = 4130
 SCM_RIGHTS = 1
 MSG_DONTWAIT = 128
 MSG_CMSG_CLOEXEC = 0
@@ -251,6 +252,11 @@ function accept_unix(server):
     client = Int(checked(__lsl_qbe_call3(__lsl_symbol("accept"), Int(server), 0, 0)))
     if client >= 0:
         call prepare(client)
+        # macOS nemá MSG_NOSIGNAL: zápis odpojenému klientovi vrátí EPIPE
+        # místo SIGPIPE díky SO_NOSIGPIPE na soketu.
+        flag = __lsl_byte_zeros(4)
+        call u_put32(flag, 0, 1)
+        call __lsl_qbe_call5(__lsl_symbol("setsockopt"), client, SOL_SOCKET, SO_NOSIGPIPE, u_address(flag), 4)
     end
     return client
 end

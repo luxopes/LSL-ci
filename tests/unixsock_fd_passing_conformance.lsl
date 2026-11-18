@@ -44,7 +44,13 @@ end
 print sent, count, len(fds), __lsl_text_from_bytes(received, 0, count), __lsl_text_from_bytes(data, 0, got)
 shared = unixsock.memfd("lsl-test", 4096)
 print shared >= 0
-for handle in [shared, fds[0], ends[0], ends[1], peer, client, server]:
+# Klient se odpojí: zápis serveru vrátí -EPIPE, proces nesmí skončit
+# signálem SIGPIPE (exit 141).
+call unixsock.close_fd(client)
+gone = unixsock.send_bytes(peer, payload, len(payload))
+again = unixsock.send_from(peer, payload, 0, len(payload))
+print "send to closed peer:", gone < 0, again < 0
+for handle in [shared, fds[0], ends[0], ends[1], peer, server]:
     call unixsock.close_fd(handle)
 end
 call unlink(path)

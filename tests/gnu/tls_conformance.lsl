@@ -6,6 +6,7 @@
 load net
 load tls
 load crypto
+load time
 
 server_key = crypto.ec_generate()
 server_cert = crypto.self_signed_certificate(server_key, "LuxDrop server")
@@ -156,3 +157,26 @@ try:
 else:
     print "system verification by IP:", String(last_error()).find("self-signed certificate") >= 0
 end
+
+# 6. Reset spojení: čtení skončí chybou, další zápis (EPIPE) nesmí proces
+# ukončit signálem SIGPIPE (dosud exit 141 bez vyprázdnění stdout).
+pair = connect_pair(server_context(), tls.context("client"))
+call tls.write(pair[1], "unread")
+call time.sleep(0.05)
+call tls.close(pair[0])
+call time.sleep(0.05)
+try:
+    data = tls.read(pair[1], 100, 500)
+    print "read after reset: data", len(data)
+else:
+    print "read after reset:", String(last_error()).startswith("TLSError: read")
+end
+try:
+    call tls.write(pair[1], "quit")
+    print "write after reset: written"
+else:
+    print "write after reset:", String(last_error()).startswith("TLSError: write")
+end
+call tls.shutdown(pair[1])
+call tls.close(pair[1])
+print "alive after reset"

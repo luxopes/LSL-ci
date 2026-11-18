@@ -37,6 +37,16 @@ print readfile(target) == "owned\n"
 call system.ensure_directory_with(test_root + "/system-directory", "0750", file_tool, file_tool)
 call system.remove_file(target)
 print not exists(target)
+# Cíl je adresář: mv by soubor přesunul dovnitř, write_file to odmítne.
+directory_target = test_root + "/system-directory-target"
+call mkdir(directory_target)
+try:
+    call system.write_file_with(directory_target, "x", "0644", None, None, tools)
+    print "directory target: written"
+else:
+    print String(last_error()).startswith("SystemError: file path is a directory"), listdir(directory_target), exists(test_root + "/.system-directory-target.lux.ABC123")
+end
+call rmdir(directory_target)
 
 print system.ensure_mount_with("/dev/vdb1", test_root + "/system-mount", "ext4", ["rw", "noatime"], mount_tool, mount_tool, mount_tool)
 print system.ensure_mount_with("/dev/vdb1", test_root + "/system-active-mount", "ext4", [], mount_tool, mount_tool, mount_tool)

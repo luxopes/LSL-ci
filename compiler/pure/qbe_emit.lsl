@@ -1182,7 +1182,13 @@ function binary(s,operator,left,right,node=None):
         if not s["internal"] and not s["trusted"]:
             call numeric_pair(s,left,right)
         end
-        return function_call(s,name,[left,right])
+        # Pomocná funkce vrací box Int nebo Float; její odvozený návratový
+        # typ (Int) neplatí. Lokální Float bez objektu by box převedl jako Int.
+        result = function_call(s,name,[left,right])
+        if left[1] == "Float" or right[1] == "Float":
+            return [result[0],"Float"]
+        end
+        return [result[0],"Any"]
     end
     if operator == "-" and not s["internal"] and not s["trusted"] and (left[1] == "Any" or right[1] == "Any") and left[1] in ["Any","Int","Bool"] and right[1] in ["Any","Int","Bool"]:
         return public_integer_binary(s,operator,left,right)
@@ -3183,6 +3189,15 @@ function call_expression(s,node):
         end
         if name == "chr":
             native_args = [integer(s,values[0])]
+            # rt chr kóduje jen 0..0x10FFFF; jinak vznikla neplatná UTF-8
+            # (chr(-1)) nebo jiný znak (chr(2^32 + 65) == "A").
+            valid = temp(s,"ult("+typed(native_args[0],"Int64")+", 1114112)","w")
+            bad = label(s)
+            good = label(s)
+            call jump_if(s,valid,good,bad)
+            call mark(s,bad)
+            call raise_error(s,source_error(s,"ValueError: chr() argument not in range 0..0x10FFFF",node))
+            call mark(s,good)
         end
         if name == "__lsl_new_set":
             value = rt(s,"list_new",["0","0"],"Set",False)

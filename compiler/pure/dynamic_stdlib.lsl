@@ -480,7 +480,7 @@ function __lsl_help_text(topic):
     if topic == "":
         names = topics.keys()
         call names.sort()
-        return "Lux Simple Lang (LSL) 0.10.12" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
+        return "Lux Simple Lang (LSL) 0.10.13" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
     end
     about = __lsl_library_about(topic)
     if topic not in topics:
@@ -606,7 +606,7 @@ function __lsl_about_text(name):
         Error(TypeError: "about name must be a String")
     end
     if name == "":
-        return "Lux Simple Lang (LSL) 0.10.12" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
+        return "Lux Simple Lang (LSL) 0.10.13" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
     end
     about = __lsl_library_about(name)
     if about == "":
@@ -2623,8 +2623,15 @@ function __lsl_sort(target):
     if length < 2:
         return
     end
-    source = target[0:length]
-    destination = target
+    # Pracovní seznamy se statickým typem List: index Any seznamu se balil
+    # do objektu (nad 1023 alokace při každém přístupu, GC procházel celé
+    # pole), řazení 200k položek trvalo sekundy.
+    source = []
+    destination = []
+    for item in target:
+        source.append(item)
+        destination.append(item)
+    end
     width = 1
     while width < length:
         left = 0
@@ -2651,12 +2658,10 @@ function __lsl_sort(target):
         destination = temporary
         width += width
     end
-    if not __lsl_raw_equal(source, target):
-        index = 0
-        while index < length:
-            target[index] = source[index]
-            index += 1
-        end
+    index = 0
+    while index < length:
+        target[index] = source[index]
+        index += 1
     end
 end
 
@@ -2667,21 +2672,36 @@ function __lsl_public_compare(left, right):
         if left_type != 1 or right_type != 1:
             Error(TypeError: "sort values must have compatible types")
         end
-        limit = min(len(left), len(right))
+        # Pořadí bajtů UTF-8 je pořadí kódových bodů; porovnání po bajtech
+        # nevytváří pro každý znak nový String (200k Stringů 6,5 s).
+        left_size = __lsl_text_byte_length(left)
+        right_size = __lsl_text_byte_length(right)
+        limit = min(left_size, right_size)
         index = 0
         while index < limit:
-            left_code = ord(left[index])
-            right_code = ord(right[index])
-            if left_code < right_code:
-                return -1
-            elif left_code > right_code:
+            left_code = __lsl_text_byte(left, index)
+            right_code = __lsl_text_byte(right, index)
+            if left_code != right_code:
+                if left_code < right_code:
+                    return -1
+                end
                 return 1
             end
             index += 1
         end
-        if len(left) < len(right):
+        if left_size < right_size:
             return -1
-        elif len(left) > len(right):
+        elif left_size > right_size:
+            return 1
+        end
+        return 0
+    end
+    if left_type == 9 and right_type == 9:
+        left_int = Int(left)
+        right_int = Int(right)
+        if left_int < right_int:
+            return -1
+        elif left_int > right_int:
             return 1
         end
         return 0

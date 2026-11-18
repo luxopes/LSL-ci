@@ -390,10 +390,54 @@ function await_socket(ssl, state, timeout_ms, action):
     return 0
 end
 
+# OpenSSL zapisuje do soketu přes write(): po resetu spojení (ECONNRESET
+# při čtení, pak zápis) jádro pošle SIGPIPE a výchozí akce ukončí celý
+# proces bez vyprázdnění stdout. Kolem volání OpenSSL, které může psát, je
+# SIGPIPE ve vlákně zablokovaný; signál vzniklý zápisem se spotřebuje
+# (sigwait) a chyba EPIPE zůstane v errno pro outcome jako TLSError.
+# Signál čekající už před voláním se nespotřebuje.
+SIGPIPE = 13
+SIG_BLOCK = 0
+SIG_SETMASK = 2
+SIGSET_BYTES = 128
+
+function quiet_begin():
+    guard = __lsl_byte_zeros(3 * SIGSET_BYTES + 8)
+    blocked = bytes_data(guard)
+    call __lsl_qbe_icall1(__lsl_symbol("sigemptyset"), blocked)
+    call __lsl_qbe_icall2(__lsl_symbol("sigaddset"), blocked, SIGPIPE)
+    waiting = blocked + 2 * SIGSET_BYTES
+    call __lsl_qbe_icall1(__lsl_symbol("sigpending"), waiting)
+    if __lsl_qbe_icall2(__lsl_symbol("sigismember"), waiting, SIGPIPE) == 1:
+        call __lsl_qbe_store32(blocked + 3 * SIGSET_BYTES, 1)
+    end
+    call __lsl_qbe_icall3(__lsl_symbol("pthread_sigmask"), SIG_BLOCK, blocked, blocked + SIGSET_BYTES)
+    return guard
+end
+
+function quiet_end(guard):
+    blocked = bytes_data(guard)
+    location = __lsl_qbe_call0(__lsl_symbol("__errno_location"))
+    saved = __lsl_qbe_load32(location)
+    waiting = blocked + 2 * SIGSET_BYTES
+    if __lsl_qbe_load32(blocked + 3 * SIGSET_BYTES) == 0:
+        call __lsl_qbe_icall1(__lsl_symbol("sigpending"), waiting)
+        if __lsl_qbe_icall2(__lsl_symbol("sigismember"), waiting, SIGPIPE) == 1:
+            call __lsl_qbe_icall2(__lsl_symbol("sigwait"), blocked, blocked + 3 * SIGSET_BYTES + 4)
+        end
+    end
+    call __lsl_qbe_icall3(__lsl_symbol("pthread_sigmask"), SIG_SETMASK, blocked + SIGSET_BYTES, 0)
+    call __lsl_qbe_store32(location, saved)
+    return 0
+end
+
 # Jeden krok handshaku na neblokujícím soketu: "done", nebo "read"/"write"
 # (zavolat znovu, až bude soket připravený, např. z glib.fd_add).
 function handshake_step(ssl):
-    return outcome(ssl, __lsl_qbe_icall1(__lsl_symbol("SSL_do_handshake"), ptr(ssl)), "handshake")
+    guard = quiet_begin()
+    status = __lsl_qbe_icall1(__lsl_symbol("SSL_do_handshake"), ptr(ssl))
+    call quiet_end(guard)
+    return outcome(ssl, status, "handshake")
 end
 
 # Celý handshake; limit platí pro každé čekání na soket.
@@ -416,7 +460,9 @@ function read(ssl, maximum=65536, timeout_ms=-1):
     buffer = __lsl_byte_zeros(ptr(maximum))
     count = __lsl_byte_zeros(8)
     loop:
+        guard = quiet_begin()
         status = __lsl_qbe_icall4(__lsl_symbol("SSL_read_ex"), ptr(ssl), bytes_data(buffer), ptr(maximum), bytes_data(count))
+        call quiet_end(guard)
         state = outcome(ssl, status, "read")
         if state == "done":
             return bytes_from_c(bytes_data(buffer), __lsl_qbe_load64(bytes_data(count)))
@@ -439,7 +485,9 @@ function write(ssl, data, timeout_ms=-1):
     written = 0
     count = __lsl_byte_zeros(8)
     while written < total:
+        guard = quiet_begin()
         status = __lsl_qbe_icall4(__lsl_symbol("SSL_write_ex"), ptr(ssl), pointer + written, total - written, bytes_data(count))
+        call quiet_end(guard)
         state = outcome(ssl, status, "write")
         if state == "done":
             written += __lsl_qbe_load64(bytes_data(count))
@@ -454,7 +502,9 @@ end
 
 # Pošle close_notify (na odpověď protistrany nečeká).
 function shutdown(ssl):
+    guard = quiet_begin()
     call __lsl_qbe_icall1(__lsl_symbol("SSL_shutdown"), ptr(ssl))
+    call quiet_end(guard)
     call __lsl_qbe_call0(__lsl_symbol("ERR_clear_error"))
     return 0
 end

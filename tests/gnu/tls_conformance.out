@@ -19,3 +19,6 @@ tls 1.2: TLSv1.2 True
 system verification: True
 system verification without server_name: True
 system verification by IP: True
+read after reset: True
+write after reset: True
+alive after reset

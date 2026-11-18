@@ -108,6 +108,8 @@ call system.write_owned_file("/etc/my-service/secret", "value\n", "0600", "root"
 
 `write_file` vytvoří bezpečný dočasný soubor přes `mktemp` ve stejném adresáři,
 nastaví režim a případného vlastníka a posledním `mv` provede atomickou rename.
+Je-li cíl adresář (nebo odkaz na adresář), skončí `SystemError` (dřív by `mv`
+soubor přesunul dovnitř adresáře).
 Cesty musí být absolutní, nesmí obsahovat `..`; file/directory operace záměrně
 odmítají `/`. `remove_file(path)` maže pouze explicitně uvedený soubor.
 
