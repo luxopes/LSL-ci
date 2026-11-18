@@ -26,6 +26,16 @@ HEADER_BYTES = 32
 COMMIT_GRAIN = 65536
 MAX_OBJECT_BYTES = 1073741824
 REUSE_PROBES = 128
+# Sdílené neměnné boxy: Int -256..1023, pak False, True a None. Veřejné
+# hranice Any boxují každé Int/Bool/None (argument funkce, prvek seznamu);
+# pro běžné hodnoty se box vytvoří jednou a dál se jen vrací (jako malá
+# celá čísla v Pythonu). Tabulku ukazatelů mimo haldu založí start
+# (entry.lsl), GC ji prochází jako kořen. Box se nikdy nemění na místě.
+BOX_CACHE_LOW = 256
+BOX_CACHE_INTS = 1280
+BOX_CACHE_COUNT = 1283
+BOX_CACHE_BYTES = 16384
+box_cache = 0
 
 function fatal_allocation():
     message = "LSL runtime error: MemoryError: allocator or object table exhausted\n"
@@ -216,4 +226,34 @@ end
 
 function rt_runtime_alloc_raw(size):
     return rt_runtime_alloc_kind(size, 2)
+end
+
+function rt_runtime_set_box_cache(table):
+    global box_cache
+    box_cache = table
+    return 0
+end
+
+function rt_runtime_box_cache():
+    return box_cache
+end
+
+# Box z tabulky; 0 = tabulka chybí (dítě nativního volání před startem),
+# volající pak alokuje sám. Souběh dvou vláken vytvoří nanejvýš dva shodné
+# boxy, uloží se jeden (oba jsou platné a neměnné).
+function rt_runtime_cached_box(index, tag, value):
+    table = box_cache
+    if table == 0:
+        return 0
+    end
+    slot = table + __lsl_qbe_shl(index, 3)
+    box = __lsl_qbe_load64(slot)
+    if box != 0:
+        return box
+    end
+    box = rt_runtime_alloc_kind(24, 0)
+    __lsl_qbe_store64(box, tag)
+    __lsl_qbe_store64(box + 8, value)
+    __lsl_qbe_store64(slot, box)
+    return box
 end

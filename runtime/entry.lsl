@@ -104,6 +104,11 @@ function lsl_runtime_start(stack):
         call cold_fatal_setup()
     end
     call __lsl_qbe_call2(__lsl_symbol("rt_runtime_set_global_roots"), base + STATE_BYTES, base + STATE_BYTES)
+    # Tabulka sdílených boxů Int/Bool/None (heap.lsl); bez ní se boxuje alokací.
+    cache = os.map_anonymous(heap.BOX_CACHE_BYTES, 0)
+    if cache >= 0:
+        call heap.rt_runtime_set_box_cache(cache)
+    end
     # Dítě izolovaného nativního volání (Windows, macOS) se nevrací.
     call host.native_child_main()
     status = __lsl_qbe_call0(__lsl_symbol("lsl_entry"))

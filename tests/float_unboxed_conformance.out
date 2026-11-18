@@ -1,0 +1,43 @@
+literal 1.5 0.5 0.5
+square 4.0 2.0
+returned loop 65.0 [65.0, 1.5] Float
+int division 2.5
+copy 65.0 66.0
+66.0
+any 8.5
+add 5.0 5.0
+sub 1.0 -1.0
+mul 6.0 6.0
+div 1.5 0.6666666666666666
+add 3.5 3.5
+sub 2.5 -2.5
+mul 1.5 1.5
+div 6.0 0.16666666666666666
+add 4.0 4.0
+sub 2.0 -2.0
+mul 3.0 3.0
+div 3.0 0.3333333333333333
+error + TypeError: numeric operands required
+error - TypeError: numeric operands required
+error * TypeError: numeric operands required
+error / TypeError: numeric operand required
+error + TypeError: numeric operands required
+error - TypeError: numeric operands required
+error * TypeError: numeric operands required
+error / TypeError: numeric operand required
+error + TypeError: numeric operands required
+error - TypeError: numeric operands required
+error * TypeError: numeric operands required
+error / TypeError: numeric operand required
+zero ZeroDivisionError: division by zero
+float zero inf -inf
+reassign 6.5 5.0
+bool True True False Bool Bool
+mixed and/or 3 3 2
+eval right of or
+eval right of and
+bool False False True Bool Bool
+mixed and/or 3 3 -1
+boxes [-258, -257, -256, -1, 0, 1, 255, 1023, 1024, 5000, True, False, None]
+sum 6531 True True
+compare 14 10.5 True 10.5 1.0

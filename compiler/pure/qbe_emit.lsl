@@ -135,7 +135,8 @@ end
 function string(s,text):
     strings = s["strings"]
     if text not in strings:
-        strings[text] = len(strings)
+        strings[text] = s["literal_slots"][0]
+        s["literal_slots"][0] += 1
     end
     if s["runtime"]:
         # Literál runtime je statický záznam String, adresa se nemění.
@@ -146,6 +147,18 @@ function string(s,text):
     offset = (len(s["unit"]["variables"])+strings[text])*8
     address = temp(s,"add(lsl_globals, "+String(offset)+")")
     return scalar(s,"load("+address+")","String")
+end
+function float_literal(s,bits):
+    # Desetinný literál programu: jeden neměnný Float vytvořený při startu
+    # (lsl_init_literals) ve slotu za globály, jako literály String.
+    floats = s["floats"]
+    if bits not in floats:
+        floats[bits] = s["literal_slots"][0]
+        s["literal_slots"][0] += 1
+    end
+    offset = (len(s["unit"]["variables"])+floats[bits])*8
+    address = temp(s,"add(lsl_globals, "+String(offset)+")")
+    return scalar(s,"load("+address+")","Float")
 end
 function boxed(s,value,force=False):
     if s["internal"] and not force:
@@ -187,34 +200,61 @@ function float_box(s,value):
     return rt(s,"float_new",[temp(s,"bitcast("+value+")")],"Float",False)
 end
 function float_tree_safe(s,node):
-    # Fuse only numeric trees without calls, indexing, or other side effects.
-    # In particular, do not move a boxed payload load before a call which can
-    # mutate that object through a runtime primitive.
+    # Numerický strom se staticky číselnými uzly. Listy (i volání a indexy)
+    # se vyhodnotí zleva doprava a hned přečtou hodnotu; Float je neměnný,
+    # takže pořadí čtení odpovídá pořadí vyhodnocení.
     if infer(s,node) not in ["Float","Int","Bool"]:
+        return False
+    end
+    kind = node["kind"]
+    if kind == "unary" and node["operator"] in ["+","-"]:
+        return float_tree_safe(s,node["operand"])
+    elif kind == "binary" and node["operator"] in ["+","-","*","/"]:
+        return float_tree_safe(s,node["left"]) and float_tree_safe(s,node["right"])
+    end
+    return True
+end
+function int_tree_pure(s,node):
+    # Celočíselný výraz bez volání a bez chyb (dělení může vyhodit).
+    if infer(s,node) not in ["Int","Bool"]:
         return False
     end
     kind = node["kind"]
     if kind in ["name","literal"]:
         return True
-    elif kind == "unary" and node["operator"] in ["+","-"]:
-        return float_tree_safe(s,node["operand"])
-    elif kind == "binary" and node["operator"] in ["+","-","*","/"]:
-        return float_tree_safe(s,node["left"]) and float_tree_safe(s,node["right"])
+    elif kind == "binary" and node["operator"] in ["+","-","*","&","|","<<",">>"]:
+        return int_tree_pure(s,node["left"]) and int_tree_pure(s,node["right"])
     end
     return False
+end
+function float_of_int(s,node):
+    # Float(celé číslo) uvnitř stromu: převod itof bez objektu Float.
+    if node["kind"] != "call" or node["target"]["kind"] != "name" or node["target"].get("name","") != "Float":
+        return False
+    end
+    if "Float" in s["unit"]["functions"] or "Float" in s["locals"] or len(node["arguments"]) != 1:
+        return False
+    end
+    argument = node["arguments"][0]
+    if argument["kind"] in ["keyword","starred"]:
+        return False
+    end
+    return int_tree_pure(s,argument)
 end
 function float_tree(s,node):
     if infer(s,node) == "Float":
         kind = node["kind"]
         if kind == "literal":
             return temp(s,"bitcast("+String(__lsl_float_bits(__lsl_parse_float(node["value"])))+")","d")
-        elif kind == "unary":
+        elif kind == "name" and node["name"] in s["unboxed"] and node["name"] in s["locals"]:
+            return s["unboxed"][node["name"]]
+        elif kind == "unary" and node["operator"] in ["+","-"]:
             value = float_tree(s,node["operand"])
             if node["operator"] == "-":
                 return temp(s,"neg("+value+")","d")
             end
             return value
-        elif kind == "binary":
+        elif kind == "binary" and node["operator"] in ["+","-","*","/"]:
             left = float_tree(s,node["left"])
             right = float_tree(s,node["right"])
             op = node["operator"]
@@ -231,6 +271,8 @@ function float_tree(s,node):
             end
             operations = {"+":"add","-":"sub","*":"mul","/":"div"}
             return temp(s,operations[op]+"("+left+", "+right+")","d")
+        elif float_of_int(s,node):
+            return floating(s,expression(s,node["arguments"][0]))
         end
     end
     return floating(s,expression(s,node))
@@ -445,6 +487,9 @@ function infer(s,node):
     return semantic.infer_expression_type(node,s["types"],s["unit"]["function_returns"])
 end
 function load_name(s,name,node=None):
+    if name in s["locals"] and name in s["unboxed"]:
+        return load_unboxed(s,name)
+    end
     if name in s["locals"]:
         value = ["v"+String(s["locals"][name]),s["types"].get(name,"Any")]
         if name in s["local_conditions"]:
@@ -494,7 +539,130 @@ function load_name(s,name,node=None):
     end
     Error(CompileError: "LuxIR unknown variable: "+name)
 end
+# ---- lokální Float bez objektu ----------------------------------------------
+# Lokální proměnná typu Float drží hodnotu v proměnné Float64 (fvN); slovo vN
+# je líně vytvořený box (0 = zatím žádný). Přiřazení numerického stromu box
+# nevytváří; box vznikne nejvýš jednou po přiřazení, až když hodnotu potřebuje
+# kód mimo strom (volání, kolekce, návrat). Proměnná se vybere jen tehdy, když
+# ji funkce váže výhradně jednoduchým přiřazením Float hodnoty.
+function unboxed_binding_ok(s,node,name):
+    if type(node) == "List":
+        for item in node:
+            if not unboxed_binding_ok(s,item,name):
+                return False
+            end
+        end
+        return True
+    elif type(node) != "Dictionary":
+        return True
+    end
+    kind = node.get("kind","")
+    if kind == "literal":
+        return True
+    elif kind == "name":
+        return True
+    elif kind == "assign":
+        target = node["target"]
+        if target["kind"] == "name" and target["name"] == name:
+            if node.get("declared_type","Float") != "Float":
+                return False
+            end
+            if node["operator"] == "=":
+                if infer(s,node["value"]) != "Float":
+                    return False
+                end
+            elif node["operator"] not in ["+=","-=","*=","/="] or infer(s,node["value"]) not in ["Float","Int","Bool"]:
+                return False
+            end
+            return unboxed_binding_ok(s,node["value"],name)
+        end
+        if syntax_mentions(target,name):
+            return False
+        end
+        return unboxed_binding_ok(s,node["value"],name) and unboxed_binding_ok(s,target,name)
+    end
+    for key in node.keys():
+        value = node[key]
+        if type(value) == "String":
+            if value == name and key != "kind":
+                return False
+            end
+        elif key in ["target","targets","variable","variables","parameters","names"] and syntax_mentions(value,name):
+            return False
+        elif not unboxed_binding_ok(s,value,name):
+            return False
+        end
+    end
+    return True
+end
+function syntax_mentions(node,name):
+    if type(node) == "List":
+        for item in node:
+            if syntax_mentions(item,name):
+                return True
+            end
+        end
+        return False
+    elif type(node) == "String":
+        return node == name
+    elif type(node) != "Dictionary":
+        return False
+    end
+    if node.get("kind","") == "literal":
+        return False
+    end
+    for key in node.keys():
+        if key != "kind" and syntax_mentions(node[key],name):
+            return True
+        end
+    end
+    return False
+end
+function choose_unboxed(s,declaration):
+    s["unboxed"] = {}
+    if declaration == None or s["runtime"] or s["internal"] or s["trusted"] or s["has_validation_errors"]:
+        return None
+    end
+    for local in s["locals"]:
+        if s["types"].get(local,"Any") == "Float" and local not in declaration["parameters"]:
+            if unboxed_binding_ok(s,declaration["body"],local):
+                s["unboxed"][local] = "fv"+String(s["locals"][local])
+            end
+        end
+    end
+end
+function set_unboxed(s,name,bits):
+    call define(s,s["unboxed"][name],"copy("+bits+")","d")
+    call define(s,"v"+String(s["locals"][name]),"copy(0)")
+end
+function load_unboxed(s,name):
+    slot = "v"+String(s["locals"][name])
+    have = label(s)
+    make = label(s)
+    empty = temp(s,"eq("+slot+", 0)","w")
+    call jump_if(s,empty,make,have)
+    call mark(s,make)
+    box = rt(s,"float_new",[temp(s,"bitcast("+s["unboxed"][name]+")")],"Float",False)
+    call define(s,slot,"copy("+box[0]+")")
+    call jump(s,have)
+    call mark(s,have)
+    return [temp(s,"copy("+slot+")"),"Float"]
+end
 function store_name(s,name,value,initialized=True):
+    if name in s["unboxed"] and name in s["locals"]:
+        slot = "v"+String(s["locals"][name])
+        if value[1] == "Float":
+            call define(s,slot,"copy("+value[0]+")")
+            call define(s,s["unboxed"][name],"load("+temp(s,"add("+value[0]+", 8)")+")","d")
+        elif value[1] in ["Int","Bool"]:
+            call set_unboxed(s,name,temp(s,"itof("+typed(integer(s,value))+")","d"))
+        else:
+            box = rt(s,"coerce_float",[boxed(s,value)],"Float")
+            call define(s,slot,"copy("+box[0]+")")
+            call define(s,s["unboxed"][name],"load("+temp(s,"add("+box[0]+", 8)")+")","d")
+        end
+        return None
+    end
     expected = s["types"].get(name,"Any")
     if name not in s["locals"]:
         # Global reads use the unit's fixed representation. A comprehension
@@ -640,7 +808,7 @@ function copy_join_bytes(s,destination,text,position):
     return temp(s,"add("+position+", "+count+")")
 end
 function native_join(shared):
-    s = {"unit":shared["unit"],"strings":shared["strings"],"lines":[],"counter":0,"label":0,"ended":False,"local_conditions":{},"runtime":False}
+    s = {"unit":shared["unit"],"strings":shared["strings"],"floats":shared["floats"],"literal_slots":shared["literal_slots"],"lines":[],"counter":0,"label":0,"ended":False,"local_conditions":{},"runtime":False}
     call line(s,"function lsl_join_native(Int64(separator), Int64(values)) -> Int64:")
     call mark(s,"start")
     count = temp(s,"load("+temp(s,"add(values, 8)")+")")
@@ -768,6 +936,57 @@ function constant_division(s,operator,a,divisor):
     end
     return scalar(s,"add("+remainder+", "+temp(s,"and("+negative+", "+String(divisor)+")")+")")
 end
+# Float op Any: když je Any za běhu Float nebo Int/Bool box, počítá se rovnou
+# v Float64 (bez dynamického volání); jinak původní cesta včetně jejích chyb.
+function float_any_binary(s,operator,left,right,node):
+    dynamic = right
+    if left[1] == "Any":
+        dynamic = left
+    end
+    code = rt(s,"type_code",[dynamic[0]],"Int",False)[0]
+    result = temp(s,"copy(0)")
+    float_path = label(s)
+    check_int = label(s)
+    int_path = label(s)
+    fallback = label(s)
+    done = label(s)
+    call jump_if(s,temp(s,"eq("+typed(code,"Int64")+", 6)","w"),float_path,check_int)
+    operations = {"+":"add","-":"sub","*":"mul","/":"div"}
+    for path in [float_path,int_path]:
+        if path == int_path:
+            call mark(s,check_int)
+            is_int = temp(s,"eq("+typed(code,"Int64")+", 9)","w")
+            is_bool = temp(s,"eq("+typed(code,"Int64")+", 4)","w")
+            call jump_if(s,temp(s,"or("+is_int+", "+is_bool+")","w"),int_path,fallback)
+        end
+        call mark(s,path)
+        payload = temp(s,"load("+temp(s,"add("+dynamic[0]+", 8)")+")")
+        number = ""
+        if path == float_path:
+            number = temp(s,"bitcast("+payload+")","d")
+        else:
+            number = temp(s,"itof("+payload+")","d")
+        end
+        a = number
+        b = number
+        if left[1] == "Any":
+            b = floating(s,right)
+        else:
+            a = floating(s,left)
+        end
+        box = float_box(s,temp(s,operations[operator]+"("+a+", "+b+")","d"))
+        call define(s,result,"copy("+box[0]+")")
+        call jump(s,done)
+    end
+    call mark(s,fallback)
+    s["float_any_fallback"] = True
+    value = binary(s,operator,left,right,node)
+    s["float_any_fallback"] = False
+    call define(s,result,"copy("+boxed(s,value)+")")
+    call jump(s,done)
+    call mark(s,done)
+    return [result,"Float"]
+end
 function numeric_pair(s,left,right,mode="0"):
     a = boxed(s,left)
     b = boxed(s,right)
@@ -842,6 +1061,9 @@ function binary(s,operator,left,right,node=None):
         left_number = floating(s,left)
         right_number = floating(s,right)
         return float_box(s,temp(s,operations[operator]+"("+left_number+", "+right_number+")","d"))
+    end
+    if operator in ["+","-","*","/"] and not s["internal"] and not s.get("float_any_fallback",False) and ((left[1] == "Float" and right[1] == "Any") or (left[1] == "Any" and right[1] == "Float")):
+        return float_any_binary(s,operator,left,right,node)
     end
     numeric = left[1] in ["Int","Bool"] and right[1] in ["Int","Bool"]
     if operator in ["&","|","~","<<",">>"]:
@@ -1096,7 +1318,7 @@ function expression(s,node):
     if s["has_validation_errors"] and expression_validation_error(s,node):
         return ["0","None"]
     end
-    if not s["internal"] and (kind == "binary" or (kind == "unary" and node["operator"] == "-")) and infer(s,node) == "Float" and float_tree_safe(s,node):
+    if not s["internal"] and ((kind == "binary" and node["operator"] in ["+","-","*","/"]) or (kind == "unary" and node["operator"] == "-")) and infer(s,node) == "Float" and float_tree_safe(s,node):
         # Intermediate doubles and numeric literals need no heap objects.
         # Materialize one ordinary Float at the existing expression boundary.
         return float_box(s,float_tree(s,node))
@@ -1116,7 +1338,10 @@ function expression(s,node):
             return [String(__lsl_float_bits(__lsl_parse_float(value))),"Int"]
         elif infer(s,node) == "Float":
             bits = String(__lsl_float_bits(__lsl_parse_float(value)))
-            return rt(s,"float_new",[bits],"Float",False)
+            if s["runtime"]:
+                return rt(s,"float_new",[bits],"Float",False)
+            end
+            return float_literal(s,bits)
         end
         return [String(semantic.integer_literal(node)),"Int"]
     elif kind == "name":
@@ -1238,6 +1463,28 @@ function expression(s,node):
     elif kind == "binary":
         op = node["operator"]
         left = expression(s,node["left"])
+        if op in ["and","or"] and left[1] == "Bool" and infer(s,node["right"]) == "Bool":
+            # Bool and/or Bool: výsledek je Bool, bez boxů (box_bool alokuje).
+            yes = label(s)
+            done = label(s)
+            result = temp(s,"copy("+left[0]+")")
+            cond = truth(s,left)
+            if op == "and":
+                call jump_if(s,cond,yes,done)
+            else:
+                call jump_if(s,cond,done,yes)
+            end
+            call mark(s,yes)
+            right = expression(s,node["right"])
+            if right[1] == "Bool":
+                call define(s,result,"copy("+right[0]+")")
+            else:
+                call define(s,result,"zext32("+truth(s,right)+")")
+            end
+            call jump(s,done)
+            call mark(s,done)
+            return [result,"Bool"]
+        end
         if op in ["and","or"]:
             yes = label(s)
             done = label(s)
@@ -1678,6 +1925,20 @@ function statements(s,body,break_target,continue_target):
                 end
             elif target["kind"] == "member" and class_validation_error(s,node,["member_assignment"]):
                 continue
+            end
+            if target["kind"] == "name" and target["name"] in s["unboxed"] and target["name"] in s["locals"]:
+                tree = node["value"]
+                if node["operator"] != "=":
+                    tree = Dictionary(node)
+                    tree["kind"] = "binary"
+                    tree["operator"] = node["operator"][:-1]
+                    tree["left"] = target
+                    tree["right"] = node["value"]
+                end
+                if infer(s,tree) == "Float" and float_tree_safe(s,tree):
+                    call set_unboxed(s,target["name"],float_tree(s,tree))
+                    continue
+                end
             end
             value = expression(s,node["value"])
             if node["operator"] != "=":
@@ -2918,8 +3179,12 @@ function emit_function(shared,name,declaration,callback=False):
     end
     call line(s,linkage+symbol+"("+", ".join(parameters)+") -> Int64:")
     call mark(s,"start")
+    call choose_unboxed(s,declaration)
     for local in s["locals"]:
         call define(s,"v"+String(s["locals"][local]),"copy(0)")
+        if local in s["unboxed"]:
+            call define(s,s["unboxed"][local],"bitcast(0)","d")
+        end
     end
     if declaration != None:
         for index in rang(len(declaration["parameters"])):
@@ -3110,7 +3375,7 @@ function generate_runtime(unit,path):
             Error(CompileError: "runtime "+String(key)+": "+String(entry[0])+": "+String(entry[1]))
         end
     end
-    shared = {"unit":unit,"entry_source":"","ids":ids,"strings":{},"used":{},"queue":[],"effects":{},"native_helpers":{},"callbacks":{},"guarded_globals":{},"has_validation_errors":len(unit["validation_errors"]) > 0,"runtime":True,"runtime_constants":{},"runtime_tables":{},"inline_cache":{}}
+    shared = {"unit":unit,"entry_source":"","ids":ids,"strings":{},"floats":{},"literal_slots":[0],"used":{},"queue":[],"effects":{},"native_helpers":{},"callbacks":{},"guarded_globals":{},"has_validation_errors":len(unit["validation_errors"]) > 0,"runtime":True,"runtime_constants":{},"runtime_tables":{},"inline_cache":{}}
     initial = {}
     skipped = {}
     for statement in unit["program"]:
@@ -3239,7 +3504,7 @@ function generate(unit,path,entry_source=""):
     for scope in unit["function_scopes"].values():
         guarded_globals.update(scope["global_reads"])
     end
-    shared = {"unit":unit,"entry_source":entry_source,"ids":ids,"strings":{},"used":{},"queue":[],"effects":{},"native_helpers":{},"callbacks":{},"guarded_globals":guarded_globals,"has_validation_errors":len(unit["validation_errors"]) > 0,"runtime":False}
+    shared = {"unit":unit,"entry_source":entry_source,"ids":ids,"strings":{},"floats":{},"literal_slots":[0],"used":{},"queue":[],"effects":{},"native_helpers":{},"callbacks":{},"guarded_globals":guarded_globals,"has_validation_errors":len(unit["validation_errors"]) > 0,"runtime":False}
     bodies = [emit_function(shared,"",None)]
     call writefile(path,"")
     cursor = 0
@@ -3262,7 +3527,7 @@ function generate(unit,path,entry_source=""):
     end
     call write_bodies(shared,path,bodies)
     bodies = None
-    global_bytes = (len(unit["variables"])+len(shared["strings"]))*8
+    global_bytes = (len(unit["variables"])+shared["literal_slots"][0])*8
     call appendfile(path,"export data lsl_globals align 8 = zero("+String(max(8,global_bytes))+")"+chr(10)+"data lsl_global_bytes align 8 = Int64("+String(global_bytes)+")"+chr(10))
     call appendfile(path,"data lsl_global_flags align 8 = zero("+String(max(8,len(unit["variables"])))+")"+chr(10))
     initializers = ["function lsl_init_literals():"+chr(10),"start:"+chr(10)]
@@ -3276,6 +3541,13 @@ function generate(unit,path,entry_source=""):
         # LuxIR strings contain UTF-8 bytes; LSL length counts characters.
         length = __lsl_text_byte_length(String(text))
         call appendfile(path,"data str"+String(shared["strings"][text])+" align 8 = [Int64(1, "+String(length)+"), \""+escaped+"\", Int8(0)]"+chr(10))
+    end
+    for bits in shared["floats"]:
+        index = shared["floats"][bits]
+        offset = (len(unit["variables"])+index)*8
+        initializers.append("    Int64(p"+String(index)+") = call rt_runtime_float_new(Int64("+bits+"))"+chr(10))
+        initializers.append("    Int64(a"+String(index)+") = add(lsl_globals, "+String(offset)+")"+chr(10))
+        initializers.append("    store(p"+String(index)+", a"+String(index)+")"+chr(10))
     end
     # Zaplněné sloty jsou kořeny; jeden úklid na konci omezí haldu programů
     # s neobvykle velkou sadou literálů.

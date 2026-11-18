@@ -25,9 +25,9 @@ end
 
 # Soukromý akumulátor parseru: hodnota = hodnota * 10.0 + číslice, na místě
 # (parser alokuje akumulátor jednou, ne dvakrát na číslici).
+# Float je neměnný (literály a lokální proměnné sdílejí boxy): nový objekt.
 function rt_runtime_float_accumulate(number, digit):
-    __lsl_qbe_store64(number + 8, __lsl_raw_fadd(__lsl_raw_fmul(__lsl_qbe_load64(number + 8), 10.0), __lsl_raw_fitof(digit)))
-    return number
+    return rt_runtime_float_new(__lsl_raw_fadd(__lsl_raw_fmul(__lsl_qbe_load64(number + 8), 10.0), __lsl_raw_fitof(digit)))
 end
 
 function rt_runtime_float_add(left, right):

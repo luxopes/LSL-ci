@@ -14,6 +14,13 @@ TAG_DICTIONARY = 3
 # --- Zabalení a rozbalení skalárů ---
 
 function rt_runtime_box_int(value):
+    index = value + heap.BOX_CACHE_LOW
+    if __lsl_qbe_ult(index, heap.BOX_CACHE_INTS):
+        box = heap.rt_runtime_cached_box(index, core.TAG_INT, value)
+        if box != 0:
+            return box
+        end
+    end
     box = heap.rt_runtime_alloc(24)
     __lsl_qbe_store64(box, core.TAG_INT)
     __lsl_qbe_store64(box + 8, value)
@@ -21,6 +28,12 @@ function rt_runtime_box_int(value):
 end
 
 function rt_runtime_box_bool(value):
+    if __lsl_qbe_ult(value, 2):
+        box = heap.rt_runtime_cached_box(heap.BOX_CACHE_INTS + value, core.TAG_BOOL, value)
+        if box != 0:
+            return box
+        end
+    end
     box = heap.rt_runtime_alloc(24)
     __lsl_qbe_store64(box, core.TAG_BOOL)
     __lsl_qbe_store64(box + 8, value)
@@ -28,6 +41,10 @@ function rt_runtime_box_bool(value):
 end
 
 function rt_runtime_box_none():
+    box = heap.rt_runtime_cached_box(heap.BOX_CACHE_INTS + 2, core.TAG_NONE, 0)
+    if box != 0:
+        return box
+    end
     box = heap.rt_runtime_alloc(16)
     __lsl_qbe_store64(box, core.TAG_NONE)
     __lsl_qbe_store64(box + 8, 0)

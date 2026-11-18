@@ -29,6 +29,8 @@ TLS_ERROR = 0
 TLS_STACK_TOP = 16
 THREAD_SLOTS = 128
 GC_BUDGET_FLOOR = 2097152
+# Bajty mrtvého zásobníku vynulované před sběrem (clear_dead_stack).
+DEAD_STACK_CLEAR = 2048
 # Nejmenší rozpočet alokací mezi sbírkami. Běžný program má 2 MiB (malá
 # paměť); překladač a nástroje si zvýší (rt_runtime_gc_floor) a ušetří
 # sbírky krátkého běhu: překlad malého programu o 13–17 % méně CPU.
@@ -373,14 +375,55 @@ function sweep(live):
 end
 
 function rt_runtime_gc():
-    # Kořeny v callee-saved registrech volajících (kód LuxIR je tam smí držet).
-    registers = __lsl_qbe_alloc(96)
-    stack = __lsl_qbe_call1(__lsl_symbol("lsl_arch_spill"), registers)
-    base = core.state()
-    # Sbírá jen hlavní vlákno; pracovní vlákna se vrátí hned.
-    if thread_word(TLS_STACK_TOP) != __lsl_qbe_load64(base + MAIN_THREAD_BLOCK + TLS_STACK_TOP):
+    # Vstup bez lokálních hodnot: jeho rámec (vzniklý před nulováním) nemá
+    # sloty se starým obsahem.
+    call clear_dead_stack()
+    return cold_spill_and_collect()
+end
+
+# Vynuluje mrtvou oblast zásobníku pod tímto rámcem. Rámce sběru, které
+# vzniknou po návratu, tak nemají v nezapsaných slotech staré ukazatele
+# z dřívějších hlubokých volání (na wasm32 kilobajty slotů na rámec).
+function clear_dead_stack():
+    # Pracovní vlákna nesbírají; jejich zásobník může být malý.
+    if thread_word(TLS_STACK_TOP) != __lsl_qbe_load64(core.state() + MAIN_THREAD_BLOCK + TLS_STACK_TOP):
         return 0
     end
+    # Buffer pro registry jen kvůli rozhraní lsl_arch_spill (vrací zásobník).
+    probe = __lsl_qbe_alloc(96)
+    bottom = __lsl_qbe_call1(__lsl_symbol("lsl_arch_spill"), probe)
+    cursor = bottom - DEAD_STACK_CLEAR
+    while __lsl_qbe_ult(cursor, bottom - 64):
+        __lsl_qbe_store64(cursor, 0)
+        cursor += 8
+    end
+    return 0
+end
+
+function cold_spill_and_collect():
+    # Sbírá jen hlavní vlákno; pracovní vlákna se vrátí hned.
+    if thread_word(TLS_STACK_TOP) != __lsl_qbe_load64(core.state() + MAIN_THREAD_BLOCK + TLS_STACK_TOP):
+        return 0
+    end
+    # Kořeny v callee-saved registrech volajících (kód LuxIR je tam smí držet).
+    registers = __lsl_qbe_alloc(96)
+    # Vrstva architektury zapíše jen své registry (wasm32 žádné, x86_64 48 B);
+    # zbytek bufferu by jinak nesl staré hodnoty z dřívějších rámců, které
+    # konzervativní sken zásobníku bere jako kořeny (falešně živé objekty).
+    offset = 0
+    while offset < 96:
+        __lsl_qbe_store64(registers + offset, 0)
+        offset += 8
+    end
+    stack = __lsl_qbe_call1(__lsl_symbol("lsl_arch_spill"), registers)
+    # Sběr běží v samostatném rámci pod skenovanou oblastí: jeho
+    # nezapsané sloty (na wasm32 kilobajty) nesmí být kořeny.
+    return cold_collect_from(stack)
+end
+
+function cold_collect_from(stack):
+    base = core.state()
+    live = __lsl_qbe_alloc(8)
     call sync.rt_runtime_mutex_lock()
     __lsl_qbe_store64(base + GC_WORKLIST, 0)
     __lsl_qbe_store64(base + GC_INCOMPLETE, 0)
@@ -395,6 +438,10 @@ function rt_runtime_gc():
     call rt_runtime_mark(__lsl_qbe_load64(base + CAPTURE_STDERR))
     call mark_range(stack, thread_word(TLS_STACK_TOP))
     call mark_range(__lsl_qbe_load64(base + GLOBAL_ROOT_BEGIN), __lsl_qbe_load64(base + GLOBAL_ROOT_END))
+    cache = heap.rt_runtime_box_cache()
+    if cache != 0:
+        call mark_range(cache, cache + heap.BOX_CACHE_COUNT * 8)
+    end
     table = __lsl_qbe_load64(base + INTERN_TABLE)
     index = 0
     while index <= __lsl_qbe_load64(base + INTERN_MASK):
@@ -419,7 +466,6 @@ function rt_runtime_gc():
         __lsl_qbe_store64(object - 8, 1)
         call rt_runtime_trace(object)
     end
-    live = __lsl_qbe_alloc(8)
     freed = sweep(live)
     # Rozpočet 3× živé haldy, aspoň 4 MiB; odložený sweep ho nemění.
     if __lsl_qbe_load64(base + GC_INCOMPLETE) == 0:
