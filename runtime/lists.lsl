@@ -306,11 +306,11 @@ function rt_runtime_string_chars(text):
         __lsl_qbe_store64(cache + __lsl_qbe_shl(slot, 3), 0)
         slot += 1
     end
-    position = 0
+    position = strops.utf8_skip(text + 16, length, 0)
     while position < length:
         source = text + 16 + position
         byte = __lsl_qbe_load8(source)
-        width = strops.utf8_width(byte)
+        width = strops.utf8_char_end(text + 16, position, length) - position
         piece = 0
         if width == 1:
             piece = __lsl_qbe_load64(cache + __lsl_qbe_shl(byte, 3))

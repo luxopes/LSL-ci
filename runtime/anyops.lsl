@@ -170,9 +170,45 @@ end
 
 # -1/0/1 podle left <=> right. S Float na jedné straně se obě strany
 # porovnají jako Float (NaN dává -1 jako ucomisd + jb), jinak jako Int.
+# Int proti Float (bity) přesně: -1, 0, 1 (bez NaN). Převod Int na Float
+# zaokrouhluje nad 2^53; při shodě po převodu je Float celé číslo.
+function exact_int_float(integer_value, bits):
+    converted = __lsl_raw_fitof(integer_value)
+    if not __lsl_raw_feq(converted, bits):
+        if __lsl_raw_flt(converted, bits):
+            return -1
+        end
+        return 1
+    end
+    if __lsl_raw_fge(bits, 9223372036854775808.0):
+        return -1
+    end
+    whole = core.truncate_float(bits)
+    if integer_value < whole:
+        return -1
+    elif integer_value == whole:
+        return 0
+    end
+    return 1
+end
+
 function rt_runtime_compare_any(left, right):
     left_tag = heap_tag(left)
     right_tag = heap_tag(right)
+    left_float = left_tag == core.TAG_FLOAT
+    right_float = right_tag == core.TAG_FLOAT
+    if left_float != right_float:
+        number = tagged_bits(left, left_tag)
+        if right_float:
+            number = tagged_bits(right, right_tag)
+        end
+        if __lsl_raw_feq(number, number):
+            if right_float:
+                return exact_int_float(tagged_int(left, left_tag), number)
+            end
+            return 0 - exact_int_float(tagged_int(right, right_tag), number)
+        end
+    end
     if left_tag == core.TAG_FLOAT or right_tag == core.TAG_FLOAT:
         a = tagged_bits(left, left_tag)
         b = tagged_bits(right, right_tag)

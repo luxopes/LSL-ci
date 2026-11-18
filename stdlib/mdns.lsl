@@ -1158,6 +1158,12 @@ function _raw_packet(data, address, port):
     if len(data) < 12:
         return 0
     end
+    # mDNS je jen pro místní linku (RFC 6762 11): datagram od odesílatele
+    # mimo podsíť rozhraní nedostane odpověď (jinak by šlo posílat odpovědi,
+    # i unicastem na libovolnou adresu, a podvrhnout záznamy do mezipaměti).
+    if _link_for(address)[0] == "" and not _is_own(address):
+        return 0
+    end
     id = _u16(data, 0)
     flags = _u16(data, 2)
     counts = [_u16(data, 4), _u16(data, 6), _u16(data, 8), _u16(data, 10)]

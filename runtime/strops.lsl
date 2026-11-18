@@ -197,7 +197,8 @@ function rt_runtime_length(value):
     return __lsl_qbe_load64(value + 8)
 end
 
-# Šířka znaku UTF-8 podle úvodního bajtu.
+# Šířka znaku UTF-8 podle úvodního bajtu (jen pro platné UTF-8; meze
+# hlídá utf8_char_end).
 function utf8_width(byte):
     if byte < 128:
         return 1
@@ -209,16 +210,33 @@ function utf8_width(byte):
     return 4
 end
 
-# Bajtový posun za count znaky od adresy bytes (bez kontroly mezí). Zarovnaná
-# slova jen z ASCII se přeskočí najednou.
-function utf8_skip(bytes, count):
+# Znak je bajt, který není pokračovací (10xxxxxx), a všechny pokračovací
+# bajty za ním, nejvýš do konce řetězce. Stejně počítá utf8_length
+# i cyklus for, takže index, výřez a délka souhlasí i u neplatného UTF-8
+# a nic se nečte za koncem dat. Pokračovací bajty na začátku řetězce
+# nepatří žádnému znaku.
+function utf8_char_end(bytes, offset, size):
+    offset += 1
+    while offset < size and __lsl_qbe_load8(bytes + offset) & 192 == 128:
+        offset += 1
+    end
+    return offset
+end
+
+# Bajtový posun začátku znaku count od začátku dat bytes (size bajtů; bytes
+# je začátek řetězce nebo hranice znaku). Zarovnaná slova jen z ASCII se
+# přeskočí najednou.
+function utf8_skip(bytes, size, count):
     offset = 0
-    while count > 0:
-        if count >= 8 and (bytes + offset) & 7 == 0 and __lsl_qbe_load64(bytes + offset) & HIGH_BITS == 0:
+    while offset < size and __lsl_qbe_load8(bytes + offset) & 192 == 128:
+        offset += 1
+    end
+    while count > 0 and offset < size:
+        if count >= 8 and offset + 8 <= size and (bytes + offset) & 7 == 0 and __lsl_qbe_load64(bytes + offset) & HIGH_BITS == 0:
             offset += 8
             count -= 8
         else:
-            offset += utf8_width(__lsl_qbe_load8(bytes + offset))
+            offset = utf8_char_end(bytes, offset, size)
             count -= 1
         end
     end
@@ -226,13 +244,18 @@ function utf8_skip(bytes, count):
 end
 
 function rt_runtime_string_byte_offset(text, index):
-    return utf8_skip(text + 16, index)
+    return utf8_skip(text + 16, __lsl_qbe_load64(text + 8), index)
 end
 
-# Znak na nezáporném indexu jako nový String.
+# Znak na nezáporném indexu jako nový String (za koncem prázdný).
 function string_char_at(text, index):
-    source = text + 16 + utf8_skip(text + 16, index)
-    width = utf8_width(__lsl_qbe_load8(source))
+    size = __lsl_qbe_load64(text + 8)
+    start = utf8_skip(text + 16, size, index)
+    width = 0
+    if start < size:
+        width = utf8_char_end(text + 16, start, size) - start
+    end
+    source = text + 16 + start
     piece = string_alloc(width)
     offset = 0
     while offset < width:
@@ -271,10 +294,12 @@ function string_slice(text, start, stop):
     end
     start = rt_runtime_slice_clamp(start, length)
     stop = rt_runtime_slice_clamp(stop, length)
-    first = text + 16 + utf8_skip(text + 16, start)
+    bytes = __lsl_qbe_load64(text + 8)
+    first_offset = utf8_skip(text + 16, bytes, start)
+    first = text + 16 + first_offset
     size = 0
     if stop > start:
-        size = utf8_skip(first, stop - start)
+        size = utf8_skip(first, bytes - first_offset, stop - start)
     end
     piece = string_alloc(size)
     call copy_memory(piece + 16, first, size)

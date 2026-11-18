@@ -230,14 +230,60 @@ function rt_runtime_dict_delete(dict, key):
     __lsl_qbe_store64(dict + DICT_COUNT, count)
     keys = __lsl_qbe_load64(dict + DICT_KEYS)
     values = __lsl_qbe_load64(dict + DICT_VALUES)
-    while __lsl_qbe_ult(position, count):
-        offset = __lsl_qbe_shl(position, 3)
+    moved = position
+    while __lsl_qbe_ult(moved, count):
+        offset = __lsl_qbe_shl(moved, 3)
         __lsl_qbe_store64(keys + offset, __lsl_qbe_load64(keys + offset + 8))
         __lsl_qbe_store64(values + offset, __lsl_qbe_load64(values + offset + 8))
-        position += 1
+        moved += 1
     end
     if index != 0:
-        call dict_reindex(dict)
+        call dict_index_remove(dict, __lsl_qbe_load64(slot_out), position, count)
+    end
+    return 0
+end
+
+# Odebere slot smazaného klíče z indexu bez přehashování (dosud se celý
+# index stavěl znovu, takže mazání n klíčů bylo kvadratické i s hashováním):
+# lineární sondování zaplní díru posunem zpět podle uloženého hashe, pozice
+# za smazanou se sníží o 1 (u poslední položky není co snižovat).
+function dict_index_remove(dict, slot, position, count):
+    index = __lsl_qbe_load64(dict + DICT_INDEX)
+    mask = __lsl_qbe_load64(dict + DICT_SLOTS) - 1
+    hole = slot
+    probe = slot
+    while True:
+        probe = (probe + 1) & mask
+        entry = __lsl_qbe_load64(index + __lsl_qbe_shl(probe, 3))
+        if entry == 0:
+            break
+        end
+        home = __lsl_qbe_lshr(entry, 33) & mask
+        # Položka smí zůstat, když její domovský slot leží cyklicky v (hole, probe].
+        stays = False
+        if hole <= probe:
+            stays = hole < home and home <= probe
+        else:
+            stays = hole < home or home <= probe
+        end
+        if not stays:
+            __lsl_qbe_store64(index + __lsl_qbe_shl(hole, 3), entry)
+            hole = probe
+        end
+    end
+    __lsl_qbe_store64(index + __lsl_qbe_shl(hole, 3), 0)
+    if position == count:
+        return 0
+    end
+    slots = mask + 1
+    current = 0
+    while __lsl_qbe_ult(current, slots):
+        address = index + __lsl_qbe_shl(current, 3)
+        entry = __lsl_qbe_load64(address)
+        if entry != 0 and (entry & 4294967295) - 1 > position:
+            __lsl_qbe_store64(address, entry - 1)
+        end
+        current += 1
     end
     return 0
 end

@@ -18,7 +18,7 @@ load sandbox
 load tui
 load update
 
-VERSION = "0.10.11"
+VERSION = "0.10.12"
 # Prázdné u stabilního vydání, jinak např. " BETA".
 RELEASE_LABEL = ""
 

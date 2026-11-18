@@ -17,3 +17,5 @@ required client certificate: True
 tls 1.2: TLSv1.2 True
 1.3-only client vs 1.2 server: True
 system verification: True
+system verification without server_name: True
+system verification by IP: True

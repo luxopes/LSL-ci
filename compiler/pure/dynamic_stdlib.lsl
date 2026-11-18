@@ -269,17 +269,20 @@ end
 # kvadratická (16 kB textu 0,18 s). Výsledek je jeden výřez bajtů. Znak je
 # celá sekvence UTF-8; ta se v platném UTF-8 shoduje jen na hranici znaku,
 # takže stačí hledání bajtů v chars (ASCII se porovná přímo).
-function __lsl_utf8_width(byte):
-    if byte < 128:
-        return 1
-    elif byte >= 240:
-        return 4
-    elif byte >= 224:
-        return 3
-    elif byte >= 192:
-        return 2
+# Šířka znaku od bajtu position: bajt a pokračovací bajty (10xxxxxx) za ním,
+# nejvýš do konce (stejně jako délka a indexy Stringu v runtime; neplatné
+# UTF-8 nečte za konec).
+function __lsl_char_width_at(text, position):
+    size = __lsl_text_byte_length(text)
+    following = position + 1
+    while following < size:
+        byte = __lsl_text_byte(text, following)
+        if byte < 128 or byte >= 192:
+            break
+        end
+        following += 1
     end
-    return 1
+    return following - position
 end
 
 function __lsl_strip_member(text, chars, position, width):
@@ -304,7 +307,7 @@ function __lsl_strip_side(text, chars, left, right):
     start = 0
     stop = size
     while left and start < size:
-        width = __lsl_utf8_width(__lsl_text_byte(text, start))
+        width = __lsl_char_width_at(text, start)
         if not __lsl_strip_member(text, chars, start, width):
             break
         end
@@ -477,7 +480,7 @@ function __lsl_help_text(topic):
     if topic == "":
         names = topics.keys()
         call names.sort()
-        return "Lux Simple Lang (LSL) 0.10.11" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
+        return "Lux Simple Lang (LSL) 0.10.12" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
     end
     about = __lsl_library_about(topic)
     if topic not in topics:
@@ -603,7 +606,7 @@ function __lsl_about_text(name):
         Error(TypeError: "about name must be a String")
     end
     if name == "":
-        return "Lux Simple Lang (LSL) 0.10.11" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
+        return "Lux Simple Lang (LSL) 0.10.12" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
     end
     about = __lsl_library_about(name)
     if about == "":
@@ -2188,14 +2191,18 @@ function __lsl_slice3(target, start, has_start, stop, has_stop, step):
         end
         size = __lsl_text_byte_length(target)
         position = 0
+        # Pokračovací bajty na začátku nepatří žádnému znaku (jako v runtime).
+        while position < size and __lsl_text_byte(target, position) >= 128 and __lsl_text_byte(target, position) < 192:
+            position += 1
+        end
         index = 0
         while index < start and position < size:
-            position += __lsl_utf8_width(__lsl_text_byte(target, position))
+            position += __lsl_char_width_at(target, position)
             index += 1
         end
         first = position
         while index < stop and position < size:
-            position += __lsl_utf8_width(__lsl_text_byte(target, position))
+            position += __lsl_char_width_at(target, position)
             index += 1
         end
         return __lsl_byte_piece(target, first, position - first)
@@ -2376,10 +2383,20 @@ function __lsl_equal(left, right):
     right_code = __lsl_type_code(right)
     # Float jako ve staticky typované cestě: IEEE (0.0 == -0.0) a Int/Bool
     # proti Float číselně, nikoli podle bitů.
-    if (left_code == 6 and (right_code == 6 or right_code == 0 or right_code == 9 or right_code == 4)) or (right_code == 6 and (left_code == 0 or left_code == 9 or left_code == 4)):
+    if left_code == 6 and right_code == 6:
         Float(left_number) = __lsl_float_any(left)
         Float(right_number) = __lsl_float_any(right)
         return left_number == right_number
+    elif left_code == 6 and (right_code == 0 or right_code == 9 or right_code == 4):
+        # Int proti Float přesně (Float == Int porovná překladač bez
+        # zaokrouhlení Int na Float).
+        Float(float_side) = __lsl_float_any(left)
+        Int(int_side) = __lsl_int_any(right)
+        return float_side == int_side
+    elif right_code == 6 and (left_code == 0 or left_code == 9 or left_code == 4):
+        Int(int_side) = __lsl_int_any(left)
+        Float(float_side) = __lsl_float_any(right)
+        return int_side == float_side
     end
     if left_code != right_code:
         return False

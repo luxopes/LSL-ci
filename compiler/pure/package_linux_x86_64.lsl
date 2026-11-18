@@ -427,9 +427,42 @@ function dependencies(source):
     return result
 end
 
+# Adresář bez posledního prvku cesty.
+function parent_directory(path):
+    text = String(path)
+    cut = len(text) - 1
+    while cut > 0 and text[cut] != "/":
+        cut -= 1
+    end
+    if cut <= 0:
+        return "/"
+    end
+    return text[0:cut]
+end
+
+# Vestavěný modul překladače: soubor ve stdlib vedle programu lsl (instalace
+# prefix/bin + prefix/lib/lsl/stdlib, rozbalený balík nebo repozitář) bez
+# záznamu o původu z registru. Při instalaci LSL do ~/.local je to tentýž
+# adresář jako knihovny z registru, takže balíček se jménem vestavěného
+# modulu (tls, fd, …) by ho přepsal.
+function builtin_module(name, lsl_path):
+    binary = parent_directory(lsl_path)
+    prefix = parent_directory(binary)
+    for directory in [prefix + "/lib/lsl/stdlib", prefix + "/stdlib", binary + "/stdlib", binary + "/lib/lsl/stdlib"]:
+        candidate = directory + "/" + name + ".lsl"
+        if exists(candidate) and not exists(candidate + ".origin"):
+            return True
+        end
+    end
+    return False
+end
+
 function install_graph(name, home, server, curl_path, sha256_path, move_path, chmod_path, lsl_path, active, completed):
     if not valid_name(name):
         Error(PackageError: "invalid library name: " + String(name))
+    end
+    if builtin_module(name, lsl_path):
+        Error(PackageError: "library name is a built-in module and cannot be installed from a registry: " + name)
     end
     if name in active:
         Error(PackageError: "cyclic package dependency: " + name)

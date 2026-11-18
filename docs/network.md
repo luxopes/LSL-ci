@@ -119,7 +119,7 @@ Spojení:
 
 | Funkce | Význam |
 | --- | --- |
-| `tls.client(ctx, soket, server_name="")` | klientská strana (SNI a kontrola jména při `verify_system`) |
+| `tls.client(ctx, soket, server_name="")` | klientská strana (SNI a kontrola jména při `verify_system`; s `verify_system` je `server_name` povinné, IP adresa se porovná s IP v certifikátu, od 0.10.12) |
 | `tls.server(ctx, soket)` | serverová strana nad `net.accept` |
 | `tls.handshake(spojení, limit=30000)` | celý handshake |
 | `tls.handshake_step(spojení)` | jeden krok na neblokujícím soketu: `"done"`, nebo `"read"`/`"write"` (zavolat znovu, až bude soket připravený) |

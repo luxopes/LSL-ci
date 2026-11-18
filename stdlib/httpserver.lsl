@@ -42,9 +42,19 @@ SOCKET_TIMEOUT_SECONDS = 5
 BODY_CHUNK_BYTES = 65536
 BODY_INITIAL_CAPACITY = 16777216
 
-# Dynamic request and response body limit in bytes; 0 means unlimited (the
-# 0.7.3 default). MAX_BODY_BYTES keeps bounding only the static file server.
+# Dynamic request and response body limit in bytes; 0 means unlimited.
+# Until set_body_limit is called, request bodies are capped at
+# DEFAULT_REQUEST_BODY_BYTES (0.10.12; an unbounded default let any client
+# fill memory) and response bodies are not limited. MAX_BODY_BYTES keeps
+# bounding only the static file server.
+DEFAULT_REQUEST_BODY_BYTES = 16777216
+# A request header must arrive within this time and a body at an average of
+# at least BODY_MINIMUM_RATE bytes per second (plus the same grace period);
+# per-read socket timeouts alone let a client trickle bytes for hours.
+HEADER_DEADLINE_SECONDS = 10.0
+BODY_MINIMUM_RATE = 16384
 BODY_LIMIT = IntArray()
+BODY_LIMIT.append(0)
 BODY_LIMIT.append(0)
 
 function set_body_limit(limit):
@@ -53,11 +63,30 @@ function set_body_limit(limit):
         Error(ValueError: "body limit cannot be negative")
     end
     BODY_LIMIT[0] = value
+    BODY_LIMIT[1] = 1
     return None
 end
 
-function body_limit():
+# Limit for request bodies: the configured one, or the default cap.
+function request_body_limit():
+    if BODY_LIMIT[1] == 0:
+        return DEFAULT_REQUEST_BODY_BYTES
+    end
     return BODY_LIMIT[0]
+end
+
+function body_limit():
+    return request_body_limit()
+end
+
+# accept() errors after which the listener stays usable: the connection was
+# aborted before accept, or descriptors/memory are briefly exhausted.
+function accept_transient(code):
+    return code == -4 or code == -11 or code == -103 or code == -71 or accept_exhausted(code)
+end
+
+function accept_exhausted(code):
+    return code == -24 or code == -23 or code == -105 or code == -12
 end
 
 function put_u32(buffer, offset, value):
@@ -327,7 +356,11 @@ function read_body(client, collected, finish, total, content_length):
         call __lsl_byte_copy(body, collected, 0, finish, have)
     end
     chunk = __lsl_byte_zeros(BODY_CHUNK_BYTES)
+    deadline = time.monotonic() + HEADER_DEADLINE_SECONDS + Float(content_length) / Float(BODY_MINIMUM_RATE)
     while have < content_length:
+        if time.monotonic() > deadline:
+            return error_request(408, "Request Timeout", "request body timed out")
+        end
         if have == capacity:
             capacity = capacity * 2
             if capacity > content_length:
@@ -372,7 +405,11 @@ function read_request(client, allow_body):
     chunk = __lsl_byte_zeros(4096)
     total = 0
     finish = -1
+    started = time.monotonic()
     while finish < 0:
+        if time.monotonic() - started > HEADER_DEADLINE_SECONDS:
+            return error_request(408, "Request Timeout", "request header timed out")
+        end
         count = transport.socket_read(client, chunk, len(chunk))
         if count == -4:
             continue
@@ -474,8 +511,8 @@ function read_request(client, allow_body):
     end
     if content_length != 0 and not Bool(allow_body):
         return error_request(413, "Content Too Large", "request bodies are not accepted")
-    elif BODY_LIMIT[0] > 0 and content_length > BODY_LIMIT[0]:
-        return error_request(413, "Content Too Large", "request body exceeds the configured limit of " + String(BODY_LIMIT[0]) + " bytes")
+    elif request_body_limit() > 0 and content_length > request_body_limit():
+        return error_request(413, "Content Too Large", "request body exceeds the configured limit of " + String(request_body_limit()) + " bytes")
     end
     body = ByteArray()
     if content_length > 0:
@@ -884,10 +921,14 @@ function pool_worker():
             end
         end
         client = -11
-        while client == -11 or client == -4:
-            # Accept s časovým limitem kontroluje zastavení pool.
+        while client < 0 and accept_transient(client):
+            # Accept s časovým limitem kontroluje zastavení pool; přechodné
+            # chyby (přerušené spojení, došlé deskriptory) pool neukončí.
             if atomic_add(POOL_STATE, 5, 0) == 2:
                 break
+            end
+            if accept_exhausted(client):
+                call time.sleep(0.1)
             end
             client = accept_client(listener)
         end
@@ -962,7 +1003,11 @@ function serve_listener(listener, root_handle, handler, maximum_requests, announ
             break
         end
         client = accept_client(listener)
-        if client == -4:
+        if client < 0 and accept_transient(client):
+            # Přerušené spojení nebo dočasně došlé deskriptory: server běží dál.
+            if accept_exhausted(client):
+                call time.sleep(0.1)
+            end
             continue
         elif client < 0:
             call transport.socket_close(listener)

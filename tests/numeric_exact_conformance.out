@@ -1,0 +1,14 @@
+in list: True True True True True False
+not in: False True
+in tuple: True True
+count/index: 1 1
+dynamic in: True True True
+exact ==: False True True
+exact order: True True False
+int max vs 2^63: True False True
+nan: False True False False
+small: True True True True
+dynamic exact: False True True False
+range up: [-5, -2]
+range down: [5, 3, 1]
+huge step: 1

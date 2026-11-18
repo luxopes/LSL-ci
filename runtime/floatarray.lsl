@@ -98,7 +98,23 @@ end
 
 # C[m,n] = A[m,k] · B[k,n], pořadí i-k-j: C[i,j] += B[k,j] · A[i,k] ve stejném
 # pořadí k jako skalární součin. list_new výsledek vynuluje.
+# a * b nepřeteče (a, b >= 0; součin jako 64bitové slovo bez znaménka).
+function product_overflows(a, b):
+    return a != 0 and __lsl_qbe_udiv(a * b, a) != b
+end
+
+function cold_matmul_error():
+    call __lsl_qbe_call1(__lsl_symbol("qbe_error_set"), "ValueError: float_matmul dimensions are too large")
+    return 0
+end
+
+# Rozměry jsou ověřené proti délkám polí, ale součin m * k mohl přetéct
+# a kontrolu obejít (zápis za výsledek); výsledek má nejvýš
+# heap.MAX_OBJECT_BYTES / 8 prvků.
 function rt_runtime_float_array_matmul(left, right, m, k, n):
+    if product_overflows(m, k) or product_overflows(k, n) or product_overflows(m, n) or __lsl_qbe_ult(__lsl_qbe_lshr(heap.MAX_OBJECT_BYTES, 3), m * n):
+        return cold_matmul_error()
+    end
     a = __lsl_qbe_load64(left + 24)
     b = __lsl_qbe_load64(right + 24)
     result = __lsl_qbe_call2(__lsl_symbol("rt_runtime_list_new"), m * n, 0)

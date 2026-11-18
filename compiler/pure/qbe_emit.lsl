@@ -1227,10 +1227,60 @@ function binary(s,operator,left,right,node=None):
     end
     Error(CompileError: "LuxIR binary operator: "+operator)
 end
+# Int (Bool) proti Float přesně: převod Int na Float zaokrouhluje nad 2^53,
+# takže 9007199254740993 == 9007199254740992.0 dávalo True. Když se po
+# převodu liší, rozhodne porovnání Float (převod je monotónní, NaN dá
+# False); když se rovnají, je Float celé číslo a porovnají se celá čísla
+# (Float 2^63 je větší než každé Int).
+function compare_int_float(s,op,left,right):
+    float_left = left[1] == "Float"
+    number = right
+    whole = left
+    if float_left:
+        number = left
+        whole = right
+    end
+    value = floating(s,number)
+    integer_value = integer(s,whole)
+    converted = temp(s,"itof("+typed(integer_value,"Int64")+")","d")
+    opcodes = {"==":"eq","!=":"ne","is":"eq","is not":"ne","<":"lt","<=":"le",">":"gt",">=":"ge"}
+    approximate = ""
+    if float_left:
+        approximate = temp(s,opcodes[op]+"("+value+", "+converted+")","w")
+    else:
+        approximate = temp(s,opcodes[op]+"("+converted+", "+value+")","w")
+    end
+    same = temp(s,"eq("+converted+", "+value+")","w")
+    limit = temp(s,"bitcast(4890909195324358656)","d")
+    big = temp(s,"ge("+value+", "+limit+")","w")
+    truncated = temp(s,"ftoi("+value+")")
+    exact = ""
+    if float_left:
+        exact = temp(s,opcodes[op]+"("+typed(truncated,"Int64")+", "+integer_value+")","w")
+    else:
+        exact = temp(s,opcodes[op]+"("+typed(integer_value,"Int64")+", "+truncated+")","w")
+    end
+    # Float 2^63 (větší než každé Int) dává pevný výsledek.
+    big_result = "0"
+    if op in ["!=","is not"]:
+        big_result = "1"
+    elif (op in ["<","<="] and not float_left) or (op in [">",">="] and float_left):
+        big_result = "1"
+    end
+    exact = temp(s,"or("+temp(s,"and("+big+", "+big_result+")","w")+", "+temp(s,"and("+temp(s,"xor("+big+", 1)","w")+", "+exact+")","w")+")","w")
+    condition = temp(s,"or("+temp(s,"and("+same+", "+exact+")","w")+", "+temp(s,"and("+temp(s,"xor("+same+", 1)","w")+", "+approximate+")","w")+")","w")
+    return [temp(s,"zext32("+condition+")"),"Bool",condition]
+end
 function compare(s,op,left,right):
     if op in ["in","not in"]:
         if not s["internal"] and not s["trusted"] and right[1] in ["Any","Set","IntArray","FloatArray","ByteArray"]:
             result = function_call(s,"__lsl_dynamic_contains",[right,left])
+            result = [result[0],"Bool"]
+        elif not s["internal"] and not s["trusted"] and right[1] in ["List","Tuple","RealArray"] and left[1] != "String":
+            # Stejná rovnost jako == (n-tice a seznamy podle obsahu, Int
+            # proti Float číselně); runtime contains porovnává mělce.
+            # Hledaný String má obě rovnosti shodné a zůstává rychlý.
+            result = function_call(s,"__lsl_sequence_contains",[right,left])
             result = [result[0],"Bool"]
         else:
             helper = "contains"
@@ -1243,6 +1293,9 @@ function compare(s,op,left,right):
             return scalar(s,"xor("+result[0]+", 1)","Bool")
         end
         return result
+    end
+    if left[1] != right[1] and (left[1] == "Float" or right[1] == "Float") and left[1] in ["Float","Int","Bool"] and right[1] in ["Float","Int","Bool"]:
+        return compare_int_float(s,op,left,right)
     end
     if (left[1] == "Float" or right[1] == "Float") and left[1] in ["Float","Int","Bool"] and right[1] in ["Float","Int","Bool"]:
         # Floating predicates preserve IEEE unordered/NaN semantics. A
@@ -2073,8 +2126,19 @@ function statements(s,body,break_target,continue_target):
                 elif target[1] == "Any":
                     string_mode = temp(s,"eq("+typed(rt(s,"type_code",[target[0]],"Int",False)[0],"Int64")+", 1)","w")
                 end
-                if string_mode != "":
+                if string_mode == "1":
+                    # Začátek prvního znaku: pokračovací bajty na začátku
+                    # neplatného UTF-8 nepatří žádnému znaku (jako len a index).
+                    byte_offset = temp(s,"copy("+rt(s,"string_byte_offset",[target[0],"0"],"Int",False)[0]+")")
+                elif string_mode != "":
                     byte_offset = temp(s,"copy(0)")
+                    first_char = label(s)
+                    first_done = label(s)
+                    call jump_if(s,string_mode,first_char,first_done)
+                    call mark(s,first_char)
+                    call define(s,byte_offset,"copy("+rt(s,"string_byte_offset",[target[0],"0"],"Int",False)[0]+")")
+                    call jump(s,first_done)
+                    call mark(s,first_done)
                 end
             end
             index = temp(s,"copy("+start+")")
@@ -2125,7 +2189,20 @@ function statements(s,body,break_target,continue_target):
             call statements(s,node["body"],done,increment)
             call jump(s,increment)
             call mark(s,increment)
-            call define(s,index,"add("+index+", "+step+")")
+            if range_loop and step != "1":
+                # Krok přes konec rozsahu Int64 (např. range(M - 5, M, 3) u
+                # maxima) by přetekl na druhou stranu a smyčka by nikdy
+                # neskončila: přetečení = konec smyčky.
+                following = temp(s,"add("+index+", "+step+")")
+                crossed = temp(s,"and("+temp(s,"xor("+index+", "+following+")")+", "+temp(s,"xor("+typed(step,"Int64")+", "+following+")")+")")
+                overflow = temp(s,"lt("+typed(crossed,"Int64")+", 0)","w")
+                advance = label(s)
+                call jump_if(s,overflow,finished,advance)
+                call mark(s,advance)
+                call define(s,index,"copy("+following+")")
+            else:
+                call define(s,index,"add("+index+", "+step+")")
+            end
             call jump(s,head)
             if range_loop:
                 # Po normálním skončení má proměnná konečnou hodnotu počítadla

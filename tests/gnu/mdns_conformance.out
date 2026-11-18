@@ -30,3 +30,5 @@ raw event updated: True
 raw event removed: True
 raw browse_stop: True
 raw after withdraw: 0
+off-link answer ignored: True
+on-link answer learned: True

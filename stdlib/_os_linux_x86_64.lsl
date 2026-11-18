@@ -26,8 +26,11 @@ function which(name):
         path = "/usr/local/bin:/usr/bin:/bin"
     end
     for directory in path.split(":"):
+        # Prázdná položka (PATH s "::" nebo ":" na kraji) by podle POSIX
+        # znamenala aktuální adresář; ten se nikdy neprohledává nechtěně.
+        # Kdo ho chce, napíše do PATH výslovně ".".
         if directory == "":
-            directory = "."
+            continue
         end
         candidate = directory + "/" + name
         if exists(candidate):

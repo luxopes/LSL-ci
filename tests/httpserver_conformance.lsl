@@ -42,7 +42,7 @@ function echo_handler(request):
 end
 
 function echo_server_worker():
-    call httpserver.serve_listener(listener_box[0], -1, echo_handler, 6, False)
+    call httpserver.serve_listener(listener_box[0], -1, echo_handler, 8, False)
     return None
 end
 
@@ -263,6 +263,35 @@ function require(value, message):
     end
 end
 
+# Pomalý klient (slowloris): hlavička po bajtu za sekundu. Server musí
+# odpovědět 408 do celkového limitu hlavičky, ne čekat neomezeně.
+function trickle_header(seconds):
+    client = __lsl_fd_socket(httpserver.AF_INET, httpserver.SOCK_STREAM)
+    endpoint = httpserver.sockaddr_ipv4("127.0.0.1", port_box[0])
+    if client < 0 or __lsl_fd_connect(client, endpoint, len(endpoint)) < 0:
+        Error(TestFailure: "HTTP client connect failed")
+    end
+    call httpserver.set_socket_timeout(client, httpserver.SO_RCVTIMEO, 1)
+    started = time.monotonic()
+    first = httpserver.text_bytes("GET /slow HTTP/1.1" + chr(13) + chr(10) + "X-Slow: ")
+    call __lsl_fd_write(client, first, len(first))
+    reply = ""
+    while time.monotonic() - started < seconds:
+        byte = httpserver.text_bytes("a")
+        if __lsl_fd_write(client, byte, 1) < 0:
+            break
+        end
+        buffer = __lsl_byte_zeros(256)
+        count = __lsl_fd_read(client, buffer, 256)
+        if count > 0:
+            reply = __lsl_text_from_bytes(buffer, 0, count)
+            break
+        end
+    end
+    call fd.close(client)
+    return [reply, time.monotonic() - started]
+end
+
 function exchange(request):
     client = __lsl_fd_socket(httpserver.AF_INET, httpserver.SOCK_STREAM)
     if client < 0:
@@ -427,6 +456,14 @@ echo_listener = httpserver.listen_ipv4("127.0.0.1", 0, 16)
 listener_box[0] = echo_listener
 port_box[0] = httpserver.local_port(echo_listener)
 echo_worker = thread_spawn(echo_server_worker)
+
+# 0.10.12: bez set_body_limit má request body výchozí strop 16 MiB.
+call require(httpserver.body_limit() == 16777216, "default request body limit is not 16 MiB")
+default_limit_response = exchange("POST /default-limit HTTP/1.1" + separator + "Host: localhost" + separator + "Content-Length: 17000000" + separator + separator)
+call require(default_limit_response.startswith("HTTP/1.1 413 Content Too Large"), "default request body limit was not enforced")
+slow = trickle_header(25.0)
+call require(slow[0].startswith("HTTP/1.1 408 Request Timeout"), "slow request header was not cut off")
+call require(slow[1] < 15.0, "slow request header held the server too long")
 
 utf8_body = "ahoj " + chr(382) + "lu" + chr(357) + chr(10) + "druhy radek"
 utf8_length = len(httpserver.text_bytes(utf8_body))

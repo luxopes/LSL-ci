@@ -24,7 +24,7 @@ function server_context():
 end
 
 # [server, klient] po dokončeném handshaku; chyba handshaku se propaguje.
-function connect_pair(server_handle, client_handle):
+function connect_pair(server_handle, client_handle, server_name=""):
     listener = net.tcp_listen("127.0.0.1", 0)
     port = net.local_address(listener)[1]
     client_socket = net.tcp_connect("127.0.0.1", port, 2000)
@@ -33,7 +33,7 @@ function connect_pair(server_handle, client_handle):
     call net.set_nonblocking(client_socket, True)
     call net.set_nonblocking(accepted[0], True)
     server_side = tls.server(server_handle, accepted[0])
-    client_side = tls.client(client_handle, client_socket)
+    client_side = tls.client(client_handle, client_socket, server_name)
     server_done = False
     client_done = False
     rounds = 0
@@ -137,8 +137,22 @@ end
 strict_client = tls.context("client")
 call tls.verify_system(strict_client)
 try:
-    pair = connect_pair(server_handle, strict_client)
+    pair = connect_pair(server_handle, strict_client, "localhost")
     print "system verification: accepted"
 else:
     print "system verification:", String(last_error()).find("self-signed certificate") >= 0
+end
+# Bez server_name by ověření nekontrolovalo jméno: tls.client to odmítne.
+try:
+    pair = connect_pair(server_handle, strict_client)
+    print "system verification without server_name: accepted"
+else:
+    print "system verification without server_name:", String(last_error()).startswith("TLSError: tls.client: server_name is required")
+end
+# IP adresa jako server_name (shoda s IP v certifikátu, bez SNI).
+try:
+    pair = connect_pair(server_handle, strict_client, "127.0.0.1")
+    print "system verification by IP: accepted"
+else:
+    print "system verification by IP:", String(last_error()).find("self-signed certificate") >= 0
 end

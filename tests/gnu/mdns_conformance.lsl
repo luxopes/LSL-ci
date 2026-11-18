@@ -125,7 +125,23 @@ raw_watch = mdns.browse_start(SERVICE_TYPE, on_raw)
 print "raw event added:", wait_for(raw_events, "added v=1", 5000)
 call mdns.update_txt(raw_handle, {"v": "3", "id": "0123456789abcdef", "name": "Žluťoučký kůň"})
 print "raw event updated:", wait_for(raw_events, "updated v=3", 5000)
+# Záznamy služby pro pozdější podvržené odpovědi (před stažením).
+spoof_link = mdns._links()[0]
+spoof_parts = mdns._service_records(mdns.services[raw_handle], spoof_link, 4500, 120, True)
+goodbye_parts = mdns._service_records(mdns.services[raw_handle], spoof_link, 0, 0, True)
 call mdns.withdraw(raw_handle)
 print "raw event removed:", wait_for(raw_events, "removed", 5000)
 print "raw browse_stop:", mdns.browse_stop(raw_watch)
 print "raw after withdraw:", len(mine(mdns.browse(SERVICE_TYPE, 1500), raw_name))
+
+# Odpověď od odesílatele mimo místní podsíť se ignoruje (RFC 6762 11);
+# stejná odpověď z adresy rozhraní se do mezipaměti zapíše.
+raw_events = []
+spoof_watch = mdns.browse_start(SERVICE_TYPE, on_raw)
+call mdns._raw_packet(mdns._message(0, 33792, [], spoof_parts[0], spoof_parts[1]), "203.0.113.9", 5353)
+call mdns.pump(300)
+print "off-link answer ignored:", not ("added v=3" in raw_events)
+call mdns._raw_packet(mdns._message(0, 33792, [], spoof_parts[0], spoof_parts[1]), spoof_link[1], 5353)
+print "on-link answer learned:", wait_for(raw_events, "added v=3", 2000)
+call mdns._raw_packet(mdns._message(0, 33792, [], goodbye_parts[0], goodbye_parts[1]), spoof_link[1], 5353)
+call mdns.browse_stop(spoof_watch)

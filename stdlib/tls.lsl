@@ -279,13 +279,56 @@ function connection(handle, sock):
     return ssl
 end
 
+# IPv4 (a.b.c.d) nebo IPv6 (obsahuje dvojtečku) literál.
+function ip_literal(name):
+    if ":" in name:
+        return True
+    end
+    parts = name.split(".")
+    if len(parts) != 4:
+        return False
+    end
+    for part in parts:
+        if len(part) == 0 or len(part) > 3:
+            return False
+        end
+        for character in part:
+            if ord(character) < 48 or ord(character) > 57:
+                return False
+            end
+        end
+    end
+    return True
+end
+
+# Kontext ověřuje certifikát systémovými CA (verify_system), ne vlastním
+# zpětným voláním (request_client_certificate).
+function verifies_system(handle):
+    mode = __lsl_qbe_icall1(__lsl_symbol("SSL_CTX_get_verify_mode"), ptr(handle))
+    callback = __lsl_qbe_call1(__lsl_symbol("SSL_CTX_get_verify_callback"), ptr(handle))
+    return (mode & SSL_VERIFY_PEER) != 0 and callback == 0
+end
+
 # Klientská strana nad připojeným soketem; server_name pošle SNI a při
-# verify_system kontroluje jméno v certifikátu. Handshake až handshake().
+# verify_system kontroluje jméno v certifikátu (IP adresa: shodu s IP
+# v certifikátu, bez SNI). Při verify_system je server_name povinné: bez něj
+# by prošel platný certifikát jakékoli domény. Handshake až handshake().
 function client(handle, sock, server_name=""):
+    name = String(server_name)
+    if name == "" and verifies_system(handle):
+        Error(TLSError: "tls.client: server_name is required with verify_system (the certificate name would not be checked); pass the host name, or use verify_none and pin the key")
+    end
     ssl = connection(handle, sock)
-    if server_name != "":
-        call __lsl_qbe_call4(__lsl_symbol("SSL_ctrl"), ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME, 0, cstr(server_name))
-        if __lsl_qbe_icall2(__lsl_symbol("SSL_set1_host"), ssl, cstr(server_name)) != 1:
+    if name != "" and ip_literal(name):
+        param = __lsl_qbe_call1(__lsl_symbol("SSL_get0_param"), ssl)
+        if __lsl_qbe_icall2(__lsl_symbol("X509_VERIFY_PARAM_set1_ip_asc"), param, cstr(name)) != 1:
+            call __lsl_qbe_call1(__lsl_symbol("SSL_free"), ssl)
+            Error(TLSError: "tls.client: invalid IP address: " + name)
+        end
+    elif name != "":
+        call __lsl_qbe_call4(__lsl_symbol("SSL_ctrl"), ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME, 0, cstr(name))
+        if __lsl_qbe_icall2(__lsl_symbol("SSL_set1_host"), ssl, cstr(name)) != 1:
+            call __lsl_qbe_call1(__lsl_symbol("SSL_free"), ssl)
             call fail("SSL_set1_host")
         end
     end
