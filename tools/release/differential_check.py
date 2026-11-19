@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESTS = [
     "float_numeric_leaf_conformance",
     "differential_int_conformance",
+    "differential_equal_conformance",
     "float_divmod_local_conformance",
     "float_unboxed_conformance",
 ]
