@@ -56,7 +56,14 @@ LUXIR_SOURCE="$PWD/build/dependencies/LuxIR/lsl/luxir.lsl" ./tests/lsl-test qbe 
 ./tests/lsl-test qbe-fast ./compiler/lslc
 LUXIR_SOURCE="$PWD/build/dependencies/LuxIR/lsl/luxir.lsl" ./tests/lsl-test qbe-fixed-point ./compiler/lslc
 python3 tools/release/verify_release.py --luxir-source build/dependencies/LuxIR/lsl/luxir.lsl
+python3 tools/release/differential_check.py
 ```
+
+Povinná kontrola každého vydání: `differential_check.py` přeloží
+diferenciální testy referenčním překladačem 0.10.10 (z `build/dist10`) i
+kandidátem a smí se lišit jen záměrné opravy z
+`tests/differential_allowed.json`. Zavedena v 0.10.14 po dvou chybách
+Floatů z výkonového vydání 0.10.11, které sada testů nezachytila.
 
 Kanonický frontend `pure/lslc-qbe` je shodný s `compiler/lslc`; backend je
 `pure/luxir` a při vývoji `build/luxir/luxir`. Instalace umístí tyto nástroje

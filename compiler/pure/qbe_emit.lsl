@@ -193,8 +193,13 @@ function floating(s,value):
     # temporary is a LuxIR Float64; Int conversion happens after integer arithmetic.
     if value[1] == "Float":
         return temp(s,"load("+temp(s,"add("+value[0]+", 8)")+")","d")
+    elif value[1] in ["Int","Bool","None"] or s["internal"]:
+        return temp(s,"itof("+typed(integer(s,value))+")","d")
     end
-    return temp(s,"itof("+typed(integer(s,value))+")","d")
+    # Any (např. výsledek 2.0 ^ 3) může být za běhu box Float: unbox_dynamic_int
+    # by vrátil adresu objektu a 1.0 / (2.0 ^ 3) dalo 3.9e-14.
+    box = rt(s,"coerce_float",[boxed(s,value)],"Float")
+    return temp(s,"load("+temp(s,"add("+box[0]+", 8)")+")","d")
 end
 function float_box(s,value):
     return rt(s,"float_new",[temp(s,"bitcast("+value+")")],"Float",False)

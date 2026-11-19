@@ -1,0 +1,7 @@
+{
+  "reference": "0.10.10",
+  "note": "Záměrné odchylky od referenčního překladače. Každá položka: test, číslo případu (první slovo řádku), očekávaný řádek kandidáta a důvod. Nic jiného se lišit nesmí.",
+  "allowed": [
+    {"test": "differential_int_conformance", "case": "1431", "candidate": "1431 True", "reason": "0.10.12: `in` na List/Tuple používá rovnost ==, (1, 2) in [..., (1, 2)] je True"}
+  ]
+}
