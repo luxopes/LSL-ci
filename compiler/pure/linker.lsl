@@ -110,7 +110,7 @@ function warn_internal_abi(path, source):
         return False
     end
     warned_internal_abi.append(path)
-    call diagnostics.warn(path, 1, 1, len(INTERNAL_ABI_HEADER), INTERNAL_ABI_HEADER, "W3001", "`# lsl: internal-abi` outside the LSL sources and system binding directories; this will be an error in a future release", "install the module into <prefix>/lib/lsl/system (it is then trusted without the header), or pass lslc --system-bindings DIR for its directory")
+    call diagnostics.warn(path, 1, 1, len(INTERNAL_ABI_HEADER), INTERNAL_ABI_HEADER, "W3001", "`# lsl: internal-abi` outside the LSL sources and system binding directories; this will be an error in a future release", "internal-abi code uses raw words (Int 0 and None are the same value, so 0 passed to json or gio becomes null); install C bindings into <prefix>/lib/lsl/system or pass lslc --system-bindings DIR and drop the header")
     return True
 end
 

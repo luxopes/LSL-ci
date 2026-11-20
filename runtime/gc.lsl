@@ -35,6 +35,10 @@ DEAD_STACK_CLEAR = 2048
 # paměť); překladač a nástroje si zvýší (rt_runtime_gc_floor) a ušetří
 # sbírky krátkého běhu: překlad malého programu o 13–17 % méně CPU.
 gc_floor = 2097152
+# Velikost haldy po minulém sweepu a počet sweepů po sobě, kdy halda
+# nevyrostla (rozpočet podle velikosti haldy jen při opětovném použití).
+previous_heap = 0
+calm_sweeps = 0
 MAX_TRACED_ITEMS = 134217728
 MAX_RAW_ITEMS = 1073741824
 
@@ -326,15 +330,26 @@ function mark_workers():
 end
 
 # Uvolní neoznačené bloky do volných seznamů; vrací počet uvolněných bloků
-# s prvním slovem 1..8 a do live uloží živé bajty mimo surová data.
+# s prvním slovem 1..8 a do live uloží živé bajty mimo surová data,
+# do live + 8 velikost haldy z malých bloků (včetně volných), do live + 16
+# velikost celé haldy.
 function sweep(live):
     base = core.state()
     keep_all = __lsl_qbe_load64(base + GC_INCOMPLETE) != 0
     freed = 0
     live_bytes = 0
+    heap_bytes = 0
+    total_bytes = 0
     block = __lsl_qbe_load64(base + heap.HEAP_BLOCKS)
     while block != 0:
         kind = __lsl_qbe_load64(block + 16)
+        # Cena sweepu roste s počtem bloků: velké bloky (vracené jádru)
+        # se do velikosti haldy pro rozpočet nepočítají; růst haldy se
+        # posuzuje podle všech bloků.
+        total_bytes += __lsl_qbe_load64(block) + heap.HEADER_BYTES
+        if __lsl_qbe_load64(block) < RELEASE_BYTES:
+            heap_bytes += __lsl_qbe_load64(block) + heap.HEADER_BYTES
+        end
         # Volný blok: +24 je odkaz volného seznamu, ne značka.
         if kind != 1:
             if keep_all or __lsl_qbe_load64(block + 24) != 0:
@@ -371,6 +386,8 @@ function sweep(live):
         block = __lsl_qbe_load64(block + 8)
     end
     __lsl_qbe_store64(live, live_bytes)
+    __lsl_qbe_store64(live + 8, heap_bytes)
+    __lsl_qbe_store64(live + 16, total_bytes)
     return freed
 end
 
@@ -423,7 +440,7 @@ end
 
 function cold_collect_from(stack):
     base = core.state()
-    live = __lsl_qbe_alloc(8)
+    live = __lsl_qbe_alloc(24)
     call sync.rt_runtime_mutex_lock()
     __lsl_qbe_store64(base + GC_WORKLIST, 0)
     __lsl_qbe_store64(base + GC_INCOMPLETE, 0)
@@ -467,13 +484,15 @@ function cold_collect_from(stack):
         call rt_runtime_trace(object)
     end
     freed = sweep(live)
-    # Rozpočet 3× živé haldy, aspoň 4 MiB; odložený sweep ho nemění.
+    # Rozpočet 3× živé haldy, aspoň gc_floor; odložený sweep ho nemění.
+    # Sweep prochází všechny bloky haldy: po špičce (velká halda, málo
+    # živých dat) by úklid celé haldy každé 2 MiB zpomalil alokace ~10×.
+    # Když halda dva sweepy po sobě nevyrostla (alokace berou uvolněné bloky
+    # z volných seznamů), je rozpočet aspoň polovina haldy (0.11.1). Roste-li
+    # halda (fragmentace, bloky se znovu nepoužijí), platí jen rozpočet podle
+    # živých dat, jinak by halda rostla geometricky.
     if __lsl_qbe_load64(base + GC_INCOMPLETE) == 0:
-        budget = __lsl_qbe_load64(live) * 3
-        if budget < gc_floor:
-            budget = gc_floor
-        end
-        __lsl_qbe_store64(base + GC_BUDGET, budget)
+        call update_budget(__lsl_qbe_load64(live), __lsl_qbe_load64(live + 8), __lsl_qbe_load64(live + 16))
     end
     __lsl_qbe_store64(base + GC_ALLOCATED_BYTES, 0)
     __lsl_qbe_store64(base + GC_WORKLIST, 0)
@@ -488,6 +507,30 @@ function cold_collect_from(stack):
     call sync.rt_runtime_mutex_unlock()
     # Stejný výsledek jako dosud: nejnižší bajt nahrazený příznakem freed != 0.
     return (freed & -256) | (freed != 0)
+end
+
+function update_budget(live_bytes, heap_bytes, total_bytes):
+    global previous_heap, calm_sweeps
+    # Opětovné použití: nejvýš osmina alokací od minulého sběru byla nová
+    # paměť a halda nevyrostla. Jinak (rostoucí Stringy, fragmentace) by
+    # větší rozpočet jen hromadil odpad v nové paměti.
+    allocated = __lsl_qbe_load64(core.state() + GC_ALLOCATED_BYTES)
+    fresh = heap.rt_runtime_take_fresh()
+    if fresh * 8 <= allocated and total_bytes <= previous_heap:
+        calm_sweeps += 1
+    else:
+        calm_sweeps = 0
+    end
+    previous_heap = total_bytes
+    budget = live_bytes * 3
+    if calm_sweeps >= 2 and budget < __lsl_qbe_lshr(heap_bytes, 1):
+        budget = __lsl_qbe_lshr(heap_bytes, 1)
+    end
+    if budget < gc_floor:
+        budget = gc_floor
+    end
+    __lsl_qbe_store64(core.state() + GC_BUDGET, budget)
+    return 0
 end
 
 # Zvýší nejmenší rozpočet GC na bytes (a hned i aktuální rozpočet). Pro

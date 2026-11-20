@@ -16,6 +16,7 @@ load sync
 
 HEAP_BLOCKS = 0
 GC_ALLOCATED_BYTES = 144
+GC_BUDGET = 152
 FREE_LISTS = 192
 HEAP_BUMP = 1296
 HEAP_RESERVED = 1304
@@ -36,6 +37,9 @@ BOX_CACHE_INTS = 1280
 BOX_CACHE_COUNT = 1283
 BOX_CACHE_BYTES = 16384
 box_cache = 0
+# Bajty z nové paměti (ne z volných seznamů) od posledního sběru: měří, zda
+# alokace znovu používají uvolněné bloky (gc.update_budget).
+fresh_allocated = 0
 
 function fatal_allocation():
     message = "LSL runtime error: MemoryError: allocator or object table exhausted\n"
@@ -163,6 +167,20 @@ function fresh_block(need):
     return block
 end
 
+# Po sběru: bajty z nové paměti od minulého sběru a vynulování počítadla.
+function rt_runtime_take_fresh():
+    global fresh_allocated
+    value = fresh_allocated
+    fresh_allocated = 0
+    return value
+end
+
+function count_fresh(bytes):
+    global fresh_allocated
+    fresh_allocated += bytes
+    return 0
+end
+
 function rt_runtime_alloc_kind(size, kind):
     # Záporný nebo nesmyslně velký požadavek nesmí po zarovnání přetéct.
     if size < 0 or size > MAX_OBJECT_BYTES:
@@ -195,6 +213,11 @@ function rt_runtime_alloc_kind(size, kind):
             end
             # Větší blok z vyšší třídy se započítá celou kapacitou.
             __lsl_qbe_store64(base + GC_ALLOCATED_BYTES, __lsl_qbe_load64(base + GC_ALLOCATED_BYTES) + __lsl_qbe_load64(block) - size)
+            if size >= 32768:
+                # Velký volný blok vrátil stránky jádru (gc RELEASE_BYTES):
+                # jeho použití zvětší RSS jako nová paměť.
+                call count_fresh(size + HEADER_BYTES)
+            end
             __lsl_qbe_store64(block + 16, kind)
             __lsl_qbe_store64(block + 24, 0)
             if kind == 0:
@@ -210,6 +233,7 @@ function rt_runtime_alloc_kind(size, kind):
         block = __lsl_qbe_load64(block + 24)
     end
     block = fresh_block(size + HEADER_BYTES)
+    call count_fresh(size + HEADER_BYTES)
     __lsl_qbe_store64(block, size)
     __lsl_qbe_store64(block + 8, __lsl_qbe_load64(base + HEAP_BLOCKS))
     __lsl_qbe_store64(block + 16, kind)

@@ -1,0 +1,2 @@
+spike: 300000
+after spike within 4x: True True
