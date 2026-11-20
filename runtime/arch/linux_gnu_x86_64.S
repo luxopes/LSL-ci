@@ -459,6 +459,35 @@ lsl_arch_alpn_select:
 	.globl lsl_arch_callback_slot
 lsl_arch_callback_slot:
 	.quad 0
+	.globl lsl_arch_destroy_slot
+lsl_arch_destroy_slot:
+	.quad 0
 	.text
+
+# wl_listener (wayland-server, wlroots): notify(listener, data). Záznam
+# obsluhy leží hned za structem wl_listener {wl_list link; notify} na
+# listener+24 (glib.listener_new); dispatch dostane (záznam, data).
+	.globl lsl_arch_listener
+	.p2align 4
+lsl_arch_listener:
+	push %rbx
+	mov 24(%rdi), %rdi
+	mov lsl_arch_callback_slot(%rip), %rax
+	call *%rax
+	mov %rax, %rdi
+	call rt_runtime_unbox_dynamic_int
+	pop %rbx
+	ret
+
+# GDestroyNotify(data): knihovna záznam už nepotřebuje, LSL ho uvolní
+# (glib.destroy_dispatch -> record_free).
+	.globl lsl_arch_destroy
+	.p2align 4
+lsl_arch_destroy:
+	push %rbx
+	mov lsl_arch_destroy_slot(%rip), %rax
+	call *%rax
+	pop %rbx
+	ret
 
 .section .note.GNU-stack,"",@progbits

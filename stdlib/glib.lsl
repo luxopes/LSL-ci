@@ -8,8 +8,13 @@
 # Zpětná volání: knihovna volá vstup lsl_arch_callback* v runtime (vrstva
 # arch), ten přesune záznam obsluhy na první místo a zavolá dispatch; obsluha
 # LSL je běžná funkce a dostane argumenty zabalené. Záznam [obsluha, počet,
-# vázaná hodnota] drží seznam handlers, protože knihovna má jen surový
-# ukazatel, který GC nevidí.
+# vázaná hodnota] drží seznam handlers (nový záznam na konci; programy LuxOS
+# si ho odtud berou pop()), protože knihovna má jen surový ukazatel, který GC
+# nevidí. record_free záznam ze seznamu odebere;
+# callback_destroy() je GDestroyNotify, který ho uvolní sám, až ho knihovna
+# nepotřebuje (g_signal_connect_data, g_idle_add_full, ...). Zpětná volání
+# smějí přijít jen z vlákna, které vytvořilo první záznam (hlavní smyčka);
+# volání z jiného vlákna proces ukončí, LSL kód tam spustit nejde.
 #
 # Pravidla uvnitř modulu: argumenty z běžného kódu a globální proměnné
 # modulu jsou zabalené (Any), před předáním do C je rozbalí ptr(); parametr
@@ -22,6 +27,8 @@ PRIORITY_LOW = 300
 
 handlers = []
 main_loop = 0
+# Vlákno hlavní smyčky (gettid při prvním záznamu); 0 = zatím žádný záznam.
+main_thread = 0
 
 # Ukazatel na bajty Stringu (runtime drží za textem nulu).
 function cstr(text):
@@ -82,6 +89,11 @@ end
 # „LSL callback error: …“ a obsluha vrátí 0. Výsledek pro C: Bool/Int
 # rozbalený, None a ostatní objekty 0 (gboolean „nepokračovat“/„neobslouženo“).
 function dispatch(record, a1, a2, a3, a4, a5, a6):
+    # Před jakoukoli alokací: z cizího vlákna LSL kód spustit nejde.
+    if main_thread != 0 and __lsl_syscall(186, 0, 0, 0, 0) != main_thread:
+        call report("LSL callback from non-main thread" + chr(10))
+        call __lsl_qbe_call0(__lsl_symbol("abort"))
+    end
     base = __lsl_address(record)
     items = __lsl_qbe_load64(base + 24)
     code = __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_function"), __lsl_qbe_load64(items))
@@ -139,20 +151,104 @@ function report(text):
     return __lsl_qbe_call3(__lsl_symbol("write"), 2, cstr(text), __lsl_text_byte_length(text))
 end
 
-# Nový záznam obsluhy; vrací surovou adresu pro user_data knihovny.
-function record_new(handler, count):
-    __lsl_qbe_store64(__lsl_symbol("lsl_arch_callback_slot"), __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_function"), dispatch))
-    record = [handler, count]
+# Sloty trampolín a vlákno hlavní smyčky při prvním záznamu.
+function prepare_callbacks():
+    global main_thread
+    if main_thread == 0:
+        main_thread = __lsl_syscall(186, 0, 0, 0, 0)
+        __lsl_qbe_store64(__lsl_symbol("lsl_arch_callback_slot"), __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_function"), dispatch))
+        __lsl_qbe_store64(__lsl_symbol("lsl_arch_destroy_slot"), __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_function"), destroy_dispatch))
+    end
+    return 0
+end
+
+# Adresa jako surové slovo z vnitřního kódu i zabalený Int z programu.
+function raw_address(value):
+    return __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_int"), value)
+end
+
+function store_record(record):
+    call prepare_callbacks()
     call handlers.append(record)
     return __lsl_address(record)
 end
 
+# Nový záznam obsluhy; vrací surovou adresu pro user_data knihovny.
+function record_new(handler, count):
+    return store_record([handler, count])
+end
+
 # Záznam s vázanou hodnotou: obsluha dostane bound jako první argument.
 function record_bound(handler, count, bound):
-    __lsl_qbe_store64(__lsl_symbol("lsl_arch_callback_slot"), __lsl_qbe_call1(__lsl_symbol("rt_runtime_unbox_dynamic_function"), dispatch))
-    record = [handler, count, bound]
-    call handlers.append(record)
-    return __lsl_address(record)
+    return store_record([handler, count, bound])
+end
+
+# Uvolní záznam (adresa z record_new/record_bound). Knihovna už ho nesmí
+# zavolat; neznámá nebo už uvolněná adresa nic neudělá. Vrací True, když
+# záznam existoval. Hledá se od konce (obvykle se uvolňují nedávné
+# záznamy), pořadí ostatních zůstává.
+function record_free(handle):
+    address = raw_address(handle)
+    index = len(handlers) - 1
+    while index >= 0:
+        if __lsl_address(handlers[index]) == address:
+            del(handlers[index])
+            return True
+        end
+        index -= 1
+    end
+    return False
+end
+
+# Počet živých záznamů (diagnostika úniků v dlouho běžících procesech).
+function record_count():
+    return len(handlers)
+end
+
+# GDestroyNotify pro user_data = záznam: knihovna ho zavolá, až záznam
+# nepotřebuje (odpojený signál, zdroj, který vrátil False).
+function callback_destroy():
+    call prepare_callbacks()
+    return __lsl_symbol("lsl_arch_destroy")
+end
+
+function destroy_dispatch(record):
+    call record_free(__lsl_address(record))
+    return 0
+end
+
+# --- wl_listener (wayland-server, wlroots) ---
+
+# Nový struct wl_listener v paměti C: {wl_list link; notify; záznam}.
+# notify je trampolína, která vezme záznam za structem a zavolá
+# handler(data). Ukazatel se předá wl_signal_add (wl_list_insert link).
+function listener_new(handler):
+    record = record_new(handler, 1)
+    listener = __lsl_qbe_call1(__lsl_symbol("malloc"), 32)
+    if listener == 0:
+        call record_free(record)
+        Error(MemoryError: "listener_new: out of memory")
+    end
+    # Prázdný seznam ukazuje sám na sebe (wl_list_init).
+    __lsl_qbe_store64(listener, listener)
+    __lsl_qbe_store64(listener + 8, listener)
+    __lsl_qbe_store64(listener + 16, __lsl_symbol("lsl_arch_listener"))
+    __lsl_qbe_store64(listener + 24, record)
+    return listener
+end
+
+# Odpojí listener ze signálu (wl_list_remove), uvolní záznam i paměť.
+function listener_free(listener_value):
+    listener = raw_address(listener_value)
+    previous = __lsl_qbe_load64(listener)
+    following = __lsl_qbe_load64(listener + 8)
+    if previous != 0 and following != 0 and previous != listener:
+        __lsl_qbe_store64(previous + 8, following)
+        __lsl_qbe_store64(following, previous)
+    end
+    call record_free(__lsl_qbe_load64(listener + 24))
+    call __lsl_qbe_call1(__lsl_symbol("free"), listener)
+    return 0
 end
 
 # Vstupy pro knihovnu podle pozice user_data (viz runtime/arch).

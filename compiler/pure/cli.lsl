@@ -18,7 +18,7 @@ load sandbox
 load tui
 load update
 
-VERSION = "0.10.15"
+VERSION = "0.11.0"
 # Prázdné u stabilního vydání, jinak např. " BETA".
 RELEASE_LABEL = ""
 
@@ -668,10 +668,16 @@ function main():
         option_index = 2
         unsafe_compile = False
         target_name = ""
-        while arg(option_index) == "--unsafe" or arg(option_index) == "--target":
+        while arg(option_index) == "--unsafe" or arg(option_index) == "--target" or arg(option_index) == "--system-bindings":
             if arg(option_index) == "--unsafe":
                 unsafe_compile = True
                 option_index += 1
+            elif arg(option_index) == "--system-bindings":
+                if arg(option_index + 1) == None:
+                    Error(CliError: "--system-bindings requires a directory")
+                end
+                call linker.add_system_binding_dir(arg(option_index + 1))
+                option_index += 2
             else:
                 target_name = arg(option_index + 1)
                 if target_name == None:
@@ -683,7 +689,7 @@ function main():
         source_path = arg(option_index)
         output_path = arg(option_index + 1)
         if source_path == None or output_path == None or arg(option_index + 2) != None:
-            print "usage: lsl compile [--unsafe] [--target NAME] SOURCE OUTPUT"
+            print "usage: lsl compile [--unsafe] [--target NAME] [--system-bindings DIR]... SOURCE OUTPUT"
             exit(2)
         end
         safety_mode = 1

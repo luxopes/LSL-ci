@@ -1,0 +1,8 @@
+system binding compiles: 0 True
+missing without directory: True True
+system binding before local file: 0 True
+untrusted local C call: True True
+internal-abi outside: 0 True 1
+internal-abi in system directory: 0 False 2
+normalized paths: 0 False
+missing directory argument: 2

@@ -10,6 +10,110 @@ function dirname(path):
     return host.dirname(path)
 end
 
+# --- systémové bindingy (0.11.0) ---
+# Modul z adresáře systémových bindingů je důvěryhodný jako vestavěná stdlib:
+# smí volat C (__lsl_qbe_*) i z veřejného programu. Adresáře: instalace
+# <prefix>/lib/lsl/system a výslovné `--system-bindings DIR` (lslc, lsl
+# compile). Hlavička `# lsl: internal-abi` mimo zdroje LSL a tyto adresáře
+# je zatím jen varování W3001 (v dalším vydání chyba).
+INTERNAL_ABI_HEADER = "# lsl: internal-abi"
+system_binding_dirs = []
+warned_internal_abi = []
+
+# Absolutní cesta bez komponent "." a ".." (symbolické odkazy se neřeší).
+function absolute_path(path):
+    text = String(path)
+    if not text.startswith("/"):
+        text = cwd() + "/" + text
+    end
+    parts = []
+    for part in text.split("/"):
+        if part == "" or part == ".":
+            continue
+        elif part == "..":
+            if len(parts) > 0:
+                call parts.pop()
+            end
+        else:
+            parts.append(part)
+        end
+    end
+    return "/" + "/".join(parts)
+end
+
+function add_system_binding_dir(path):
+    directory = absolute_path(path)
+    while len(directory) > 1 and directory.endswith("/"):
+        directory = directory[0:len(directory) - 1]
+    end
+    if directory not in system_binding_dirs:
+        system_binding_dirs.append(directory)
+    end
+    return directory
+end
+
+function system_binding_roots():
+    roots = []
+    for directory in system_binding_dirs:
+        roots.append(directory)
+    end
+    binary_directory = dirname(executable_path())
+    if binary_directory.endswith("/bin"):
+        roots.append(dirname(binary_directory) + "/lib/lsl/system")
+    end
+    return roots
+end
+
+# Cesta k modulu v adresáři systémových bindingů, nebo "".
+function system_binding_path(name):
+    relative_name = String(name).replace(".", "/") + ".lsl"
+    for root in system_binding_roots():
+        candidate = root + "/" + relative_name
+        if exists(candidate):
+            return candidate
+        end
+    end
+    return ""
+end
+
+# Smí soubor na této cestě používat vnitřní ABI? Zdroje LSL (strom
+# překladače), instalovaná stdlib a systémové bindingy.
+function internal_abi_allowed(path):
+    absolute = absolute_path(path)
+    roots = system_binding_roots()
+    executable = executable_path()
+    binary_directory = dirname(executable)
+    if binary_directory.endswith("/bin"):
+        roots.append(dirname(binary_directory) + "/lib/lsl")
+    end
+    for tree in [dirname(binary_directory), dirname(dirname(binary_directory))]:
+        if exists(tree + "/compiler/pure/lslc_qbe.lsl"):
+            roots.append(tree)
+        end
+    end
+    if exists("compiler/pure/lslc_qbe.lsl"):
+        roots.append(cwd())
+    end
+    for root in roots:
+        if absolute.startswith(absolute_path(root) + "/"):
+            return True
+        end
+    end
+    return False
+end
+
+function warn_internal_abi(path, source):
+    if not String(source).startswith(INTERNAL_ABI_HEADER + chr(10)):
+        return False
+    end
+    if internal_abi_allowed(path) or path in warned_internal_abi:
+        return False
+    end
+    warned_internal_abi.append(path)
+    call diagnostics.warn(path, 1, 1, len(INTERNAL_ABI_HEADER), INTERNAL_ABI_HEADER, "W3001", "`# lsl: internal-abi` outside the LSL sources and system binding directories; this will be an error in a future release", "install the module into <prefix>/lib/lsl/system (it is then trusted without the header), or pass lslc --system-bindings DIR for its directory")
+    return True
+end
+
 function module_alias(name):
     parts = name.split(".")
     return parts[len(parts) - 1]
@@ -613,7 +717,15 @@ function collect_module(name, owner_path, cache, output, source_budget, internal
     if name in providers:
         name = providers[name]
     end
-    path = module_path(name, owner_path)
+    system_binding = False
+    path = ""
+    if not builtin_module(name):
+        path = system_binding_path(name)
+        system_binding = path != ""
+    end
+    if not system_binding:
+        path = module_path(name, owner_path)
+    end
     if path in cache:
         return cache[path]
     end
@@ -641,9 +753,10 @@ function collect_module(name, owner_path, cache, output, source_budget, internal
     call collect_libraries(source)
     program = parser.parse(path, source)
     call annotate_statements(program, path)
-    call mark_trusted(program, builtin_module(name))
+    call mark_trusted(program, builtin_module(name) or system_binding)
     internal_module = False
     if internal_graph:
+        call warn_internal_abi(path, source)
         # Samostatné projekty (např. backend LuxIR) se označí stejnou značkou
         # jako vstupní zdroj; mimo důvěryhodný graf značka nic neznamená.
         internal_module = path.startswith("compiler/pure/") or path.find("/compiler/pure/") >= 0 or String(source).startswith("# lsl: internal-abi" + chr(10)) or String(source).startswith("# lsl: runtime" + chr(10))

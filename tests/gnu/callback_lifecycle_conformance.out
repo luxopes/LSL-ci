@@ -1,0 +1,12 @@
+records after cycles: 0
+rss stable (1 MiB): True
+free: True False
+idle destroy: [['idle', 0]] 0
+timeout pending: 1
+timeout removed: 0
+emit: [['first', 7], ['second', 7]]
+emit after free: [['second', 9]]
+listener records: 1
+listener records after free: 0
+signal list empty: True True
+foreign thread status: 134

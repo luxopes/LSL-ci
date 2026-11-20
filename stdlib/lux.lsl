@@ -1,6 +1,6 @@
 # Core Lux Simple Lang module: version metadata and small helpers.
 
-version = "0.10.15"
+version = "0.11.0"
 name = "Lux Simple Lang"
 
 function identity(value):

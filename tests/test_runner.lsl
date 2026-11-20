@@ -367,7 +367,7 @@ end
 call require_success(run_compiler(["compiler/pure/cli.lsl", cli_test]), "compile stdin CLI")
 call require_hardened_elf(cli_test)
 help_output = capture(cli_test, ["--help"])
-expected_help = "Lux Simple Lang (LSL) 0.10.15" + chr(10)
+expected_help = "Lux Simple Lang (LSL) 0.11.0" + chr(10)
 expected_help += chr(10)
 expected_help += "Usage:" + chr(10)
 expected_help += "  lsl [SOURCE [ARG...]]" + chr(10)
@@ -404,6 +404,9 @@ cli_080_test = test_path("cli-080-test")
 env_integration = test_path("env-integration")
 call require_success(run_compiler(["tests/compiler/env_integration.lsl", env_integration]), "compile env integration")
 call require_output(env_integration, [cli_test, compiler, test_root], "tests/compiler/env_integration.out", "env integration differs")
+system_bindings_test = test_path("system-bindings-test")
+call require_success(run_compiler(["tests/compiler/system_bindings_conformance.lsl", system_bindings_test]), "compile system bindings conformance")
+call require_output(system_bindings_test, [compiler, test_root], "tests/compiler/system_bindings_conformance.out", "system bindings conformance differs")
 call require_success(run_compiler(["tests/compiler/cli_080_conformance.lsl", cli_080_test]), "compile CLI 0.8.0 conformance")
 call require_output(cli_080_test, [cli_test, compiler], "tests/compiler/cli_080_conformance.out", "CLI 0.8.0 conformance differs")
 cli_cache_test = test_path("cli-cache-test")
@@ -429,11 +432,11 @@ if capture_status() != 0 or tui_keys_output != "buffered terminal keys passed" +
     Error(TestFailure: "buffered terminal keys differ")
 end
 version_output = capture(cli_test, ["version"])
-if capture_status() != 0 or version_output != "0.10.15" + chr(10):
+if capture_status() != 0 or version_output != "0.11.0" + chr(10):
     Error(TestFailure: "CLI version output differs")
 end
 version_flag_output = capture(cli_test, ["--version"])
-if capture_status() != 0 or version_flag_output != "0.10.15" + chr(10):
+if capture_status() != 0 or version_flag_output != "0.11.0" + chr(10):
     Error(TestFailure: "CLI --version output differs")
 end
 if not emulated:
@@ -717,7 +720,7 @@ if exists(package_destination):
 end
 bad_name_arguments = ["Bad/Name", package_home, "http://127.0.0.1:8080/lsl", package_server, cli_test]
 call require_failure(run(package_install, bad_name_arguments), "unsafe package name unexpectedly installed")
-# 0.10.15: jméno vestavěného modulu (stdlib vedle programu lsl) registr
+# 0.11.0: jméno vestavěného modulu (stdlib vedle programu lsl) registr
 # nepřepíše, ani když je stdlib v adresáři knihoven uživatele.
 builtin_name_arguments = ["tls", package_home, "http://127.0.0.1:8080/lsl", package_server, "./lsl"]
 builtin_output = capture(package_install, builtin_name_arguments)

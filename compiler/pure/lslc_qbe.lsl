@@ -2,6 +2,7 @@
 # Native LSL frontend + LSL QBE backend. Public source is safe by default.
 load frontend
 load host
+load linker
 load qbe_toolchain
 load target
 
@@ -26,6 +27,13 @@ while arg(source_index) != None and String(arg(source_index)).startswith("--"):
     elif option == "--target":
         target_name = arg(source_index + 1)
         source_index += 1
+    elif option == "--system-bindings":
+        if arg(source_index + 1) == None:
+            print "--system-bindings requires a directory"
+            exit(2)
+        end
+        call linker.add_system_binding_dir(arg(source_index + 1))
+        source_index += 1
     else:
         print "unknown compiler option: " + String(option)
         exit(2)
@@ -36,7 +44,7 @@ source_path = arg(source_index)
 output_path = arg(source_index + 1)
 backend_path = arg(source_index + 2)
 if target_name == None or source_path == None or output_path == None or arg(source_index + 3) != None:
-    print "usage: lslc [--safe | --unsafe | --sandbox] [--target NAME] SOURCE OUTPUT [LSL-QBE]"
+    print "usage: lslc [--safe | --unsafe | --sandbox] [--target NAME] [--system-bindings DIR]... SOURCE OUTPUT [LSL-QBE]"
     exit(2)
 end
 if backend_path == None:
@@ -44,6 +52,7 @@ if backend_path == None:
 end
 source = readfile(source_path)
 internal_abi = source.startswith("# lsl: internal-abi" + chr(10))
+call linker.warn_internal_abi(source_path, source)
 if safety_mode == -1:
     safety_mode = 1
     if internal_abi:
