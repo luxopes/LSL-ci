@@ -114,6 +114,20 @@ function warn_internal_abi(path, source):
     return True
 end
 
+# Hlavička v načteném modulu programu bez ní: ABI volí hlavní program,
+# modul se přeloží s veřejnou ABI (a bez volání C). Dřív bez varování.
+function warn_ignored_internal_abi(path, source):
+    if not String(source).startswith(INTERNAL_ABI_HEADER + chr(10)):
+        return False
+    end
+    if internal_abi_allowed(path) or path in warned_internal_abi:
+        return False
+    end
+    warned_internal_abi.append(path)
+    call diagnostics.warn(path, 1, 1, len(INTERNAL_ABI_HEADER), INTERNAL_ABI_HEADER, "W3002", "`# lsl: internal-abi` in a loaded module is ignored: the main program does not use it, so this module is compiled with the public ABI", "C calls belong in a system binding (<prefix>/lib/lsl/system or --system-bindings DIR); remove the header")
+    return True
+end
+
 function module_alias(name):
     parts = name.split(".")
     return parts[len(parts) - 1]
@@ -760,6 +774,8 @@ function collect_module(name, owner_path, cache, output, source_budget, internal
         # Samostatné projekty (např. backend LuxIR) se označí stejnou značkou
         # jako vstupní zdroj; mimo důvěryhodný graf značka nic neznamená.
         internal_module = path.startswith("compiler/pure/") or path.find("/compiler/pure/") >= 0 or String(source).startswith("# lsl: internal-abi" + chr(10)) or String(source).startswith("# lsl: runtime" + chr(10))
+    elif not builtin_module(name) and not system_binding:
+        call warn_ignored_internal_abi(path, source)
     end
     call mark_internal_abi(program, internal_module)
     prefix = module_prefix(len(cache))

@@ -1,0 +1,13 @@
+shape plain area 0
+shape square area 9
+cube shape square area 24
+shape plain | shape square | cube shape square
+18 49 24
+shape plain | shape square | cube shape square | other
+shape plain
+shape square
+cube shape square
+other
+AttributeError: method call requires a class instance, got Dictionary
+AttributeError: method call requires a class instance, got Int
+method dispatch conformance passed

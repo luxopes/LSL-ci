@@ -433,6 +433,12 @@ end
 function rt_runtime_dynamic_set(target, index, value):
     code = core.rt_runtime_type_code(target)
     if code == TAG_DICT:
+        key_tag = dict.rt_runtime_mutable_key(index)
+        if key_tag == TAG_SET:
+            return strops.cold_error("TypeError: mutable Set cannot be a Dictionary key")
+        elif key_tag != 0:
+            return strops.cold_error("TypeError: mutable collection cannot be a Dictionary key")
+        end
         return dict.rt_runtime_dict_set(target, index, value)
     end
     if not (code == TAG_LIST or code == TAG_REAL_ARRAY or code == TAG_INT_ARRAY or code == TAG_FLOAT_ARRAY or code == TAG_BYTE_ARRAY):

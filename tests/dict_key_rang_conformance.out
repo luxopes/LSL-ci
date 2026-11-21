@@ -1,0 +1,13 @@
+TypeError: mutable collection cannot be a Dictionary key
+TypeError: mutable collection cannot be a Dictionary key
+TypeError: mutable Set cannot be a Dictionary key
+stored Tuple
+stored String
+stored Int
+TypeError: mutable collection cannot be a Dictionary key
+3
+2 [9223372036854775800, 9223372036854775803, 9223372036854775806]
+[-9223372036854775800, -9223372036854775803, -9223372036854775806]
+[10, 7, 4, 1] [] 5
+ValueError: rang value exceeds 100000000 elements
+dict key and rang conformance passed

@@ -18,7 +18,7 @@ load sandbox
 load tui
 load update
 
-VERSION = "0.11.1"
+VERSION = "0.11.2"
 # Prázdné u stabilního vydání, jinak např. " BETA".
 RELEASE_LABEL = ""
 
@@ -27,7 +27,7 @@ function print_help():
     print ""
     print "Usage:"
     print "  lsl [SOURCE [ARG...]]"
-    print "  lsl compile [--unsafe] [--target NAME] SOURCE OUTPUT"
+    print "  lsl compile [--unsafe] [--target NAME] [--system-bindings DIR]... SOURCE OUTPUT"
     print "  lsl config ENTRY"
     print "  lsl install NAME"
     print "  lsl install --config FILE"
@@ -111,6 +111,16 @@ end
 function compile_image_mode(source_path, source, safety_mode, running=False, target_name=""):
     # Překlad alokuje hodně a krátce: větší rozpočet GC (jako lslc).
     call __lsl_qbe_call1(__lsl_symbol("rt_runtime_gc_floor"), 67108864)
+    # Hlavička `# lsl: internal-abi` platí stejně jako u lslc (dřív ji lsl
+    # compile i lsl SOURCE přeskočily); v sandboxu je zakázaná.
+    internal_abi = String(source).startswith("# lsl: internal-abi" + chr(10))
+    if internal_abi:
+        if safety_mode == 2:
+            Error(CompileError: "`# lsl: internal-abi` is not allowed in sandbox compilation")
+        end
+        call linker.warn_internal_abi(source_path, source)
+        safety_mode = 0
+    end
     stdlib_name = "compiler/pure/dynamic_stdlib.lsl"
     stdlib_path = resource_path(stdlib_name)
     stdlib_source = readfile(stdlib_path)
@@ -118,7 +128,7 @@ function compile_image_mode(source_path, source, safety_mode, running=False, tar
     if running:
         entry_source = source_path
     end
-    return pipeline.compile_mode(source_path, source, stdlib_source, safety_mode, False, entry_source, target_name)
+    return pipeline.compile_mode(source_path, source, stdlib_source, safety_mode, internal_abi, entry_source, target_name)
 end
 
 function compile_source_mode(source_path, source, output_path, safety_mode, target_name=""):

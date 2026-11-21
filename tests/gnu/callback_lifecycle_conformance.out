@@ -9,4 +9,5 @@ emit after free: [['second', 9]]
 listener records: 1
 listener records after free: 0
 signal list empty: True True
+one-shot calls: 1500 records left: 0
 foreign thread status: 134

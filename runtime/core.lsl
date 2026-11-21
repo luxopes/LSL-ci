@@ -78,6 +78,18 @@ function rt_runtime_unbox_dynamic_function(value):
     return value
 end
 
+# Adresa volané hodnoty ve veřejném kódu, 0 = nejde o funkci (None, jiný
+# objekt); surové slovo je adresa funkce.
+function rt_runtime_callable_address(value):
+    if rt_runtime_is_heap_object(value):
+        if __lsl_qbe_load64(value) == TAG_FUNCTION:
+            return __lsl_qbe_load64(value + 8)
+        end
+        return 0
+    end
+    return value
+end
+
 # Surový Int beze změny, Int a Bool rozbalí, ostatní objekty vrátí.
 function rt_runtime_unbox_dynamic_int(value):
     if rt_runtime_is_heap_object(value):

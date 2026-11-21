@@ -95,6 +95,29 @@ function rt_runtime_print_string(text):
     return 0
 end
 
+# Řádek print jedním zápisem: dva procesy se sdíleným stdout (roura,
+# terminál) by jinak proložily text a konce řádků ("ab" "ab" "\n" "\n").
+# Delší řádek než PIPE_BUF (4096) atomický zápis stejně nemá.
+function rt_runtime_print_line(text):
+    length = __lsl_qbe_load64(text + 8)
+    if length < 4096 and not __lsl_qbe_call0(__lsl_symbol("rt_runtime_stdout_buffered")):
+        buffer = __lsl_qbe_alloc(4096)
+        index = 0
+        while index < length:
+            __lsl_qbe_store8(buffer + index, __lsl_qbe_load8(text + 16 + index))
+            index += 1
+        end
+        __lsl_qbe_store8(buffer + length, 10)
+        call stdout_write(buffer, length + 1)
+        return 0
+    end
+    call stdout_write(text + 16, length)
+    newline = __lsl_qbe_alloc(8)
+    __lsl_qbe_store8(newline, 10)
+    call stdout_write(newline, 1)
+    return 0
+end
+
 function rt_runtime_print_int(value):
     buffer = __lsl_qbe_alloc(32)
     call stdout_write(buffer, write_int(buffer, value))

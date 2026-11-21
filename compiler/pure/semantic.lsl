@@ -3,6 +3,7 @@
 load declarations
 load diagnostics
 load flow
+load parser
 
 function pow63_divmod(m):
     # Returns [q, r] with q = (2^63) // m, r = (2^63) % m, for 1 <= m < 2^62,
@@ -181,7 +182,7 @@ end
 
 # Builtin return types are immutable. A single lookup replaces repeated long
 # chains of String comparisons at every inference visit.
-BUILTIN_RETURN_TYPES = {"len":"Int","Int":"Int","ord":"Int","arg_count":"Int","run":"Int","__lsl_run":"Int","run_clean":"Int","__lsl_run_clean":"Int","capture_status":"Int","native_u64":"Int","native_size":"Int","native_call":"Int","native_close":"Int","__lsl_type_code":"Int","__lsl_raw_equal":"Int","__lsl_float_bits":"Int","__lsl_float_candidate_bits":"Int","__lsl_float_from_decimal":"Int","__lsl_decimal_compare":"Int","__lsl_decimal_digits_compare":"Int","__lsl_float_nearer_upper":"Bool","__lsl_float_to_int":"Int","__lsl_unbox_int":"Int","__lsl_raw_int":"Int","__lsl_typed_int":"Int","__lsl_checked_index":"Int","__lsl_parse_literal_int":"Int","__lsl_test_fd_fault":"Int","__lsl_address":"Int","__lsl_object_table_mask":"Int","__lsl_intern_table_mask":"Int","__lsl_fd_open":"Int","__lsl_fd_read":"Int","__lsl_fd_write":"Int","__lsl_fd_seek":"Int","__lsl_fd_close":"Int","__lsl_fd_socket":"Int","__lsl_fd_connect":"Int","__lsl_raster_pack":"Int","__lsl_raster_copy":"Int","__lsl_raster_fill":"Int","__lsl_fd_ioctl":"Int","__lsl_fd_mmap":"Int","__lsl_mem_pack":"Int","__lsl_data_address":"Int","__lsl_syscall":"Int","__lsl_syscall6":"Int","__lsl_mem_unpack":"Int","__lsl_byte_copy":"Int","__lsl_text_byte":"Int","__lsl_text_byte_length":"Int","__lsl_text_scan_digits":"Int","__lsl_text_digits":"Int","atomic_add":"Int","atomic_xchg":"Int","atomic_cas":"Int","thread_spawn":"Int","thread_join":"Int","cpu_count":"Int","popcount":"Int","trailing_zeros":"Int","Float":"Float","sqrt":"Float","__lsl_float_from_bits":"Float","float_sum":"Float","float_dot":"Float","__lsl_wall_time":"Float","Bool":"Bool","__lsl_isatty":"Bool","__lsl_stdin_eof":"Bool","input_eof":"Bool","last_error":"Any","String":"String","chr":"String","arg":"Any","input":"String","readfile":"String","type":"String","capture":"String","__lsl_capture":"String","capture_clean":"String","__lsl_capture_clean":"String","capture_stream":"String","capture_stream_clean":"String","capture_input":"String","capture_input_clean":"String","capture_input_stream":"String","capture_input_stream_clean":"String","__lsl_capture_input_timeout":"String","__lsl_run_timeout":"Int","capture_stderr":"String","executable_path":"String","__lsl_text_from_bytes":"String","__lsl_text_piece":"String","__lsl_floatarray_bytes":"String","clock":"String","monotonic":"Float","__lsl_monotonic":"Float","exists":"Bool","cwd":"String","chdir":"None","remove_path":"None","listdir":"List","__lsl_list_directory":"List","eprint":"None","__lsl_rename":"Int","native_name_equal":"Bool","__lsl_sleep":"None","atomic_pause":"None","help":"None","__lsl_set_append":"None","__lsl_set_store":"None","List":"List","sorted":"List","dedup":"List","__lsl_text_split_byte":"List","set":"Set","__lsl_new_set":"Set","Tuple":"Tuple","RealArray":"RealArray","IntArray":"IntArray","__lsl_int_zeros":"IntArray","FloatArray":"FloatArray","float_zeros":"FloatArray","float_matmul":"FloatArray","__lsl_floatarray_from_bytes":"FloatArray","ByteArray":"ByteArray","readbytes":"ByteArray","__lsl_byte_zeros":"ByteArray","Dictionary":"Dictionary"}
+BUILTIN_RETURN_TYPES = {"len":"Int","Int":"Int","ord":"Int","arg_count":"Int","run":"Int","__lsl_run":"Int","run_clean":"Int","__lsl_run_clean":"Int","capture_status":"Int","native_u64":"Int","native_size":"Int","native_call":"Int","native_close":"Int","__lsl_type_code":"Int","__lsl_instance_class":"Int","__lsl_raw_equal":"Int","__lsl_float_bits":"Int","__lsl_float_candidate_bits":"Int","__lsl_float_from_decimal":"Int","__lsl_decimal_compare":"Int","__lsl_decimal_digits_compare":"Int","__lsl_float_nearer_upper":"Bool","__lsl_float_to_int":"Int","__lsl_unbox_int":"Int","__lsl_raw_int":"Int","__lsl_typed_int":"Int","__lsl_checked_index":"Int","__lsl_parse_literal_int":"Int","__lsl_test_fd_fault":"Int","__lsl_address":"Int","__lsl_object_table_mask":"Int","__lsl_intern_table_mask":"Int","__lsl_fd_open":"Int","__lsl_fd_read":"Int","__lsl_fd_write":"Int","__lsl_fd_seek":"Int","__lsl_fd_close":"Int","__lsl_fd_socket":"Int","__lsl_fd_connect":"Int","__lsl_raster_pack":"Int","__lsl_raster_copy":"Int","__lsl_raster_fill":"Int","__lsl_fd_ioctl":"Int","__lsl_fd_mmap":"Int","__lsl_mem_pack":"Int","__lsl_data_address":"Int","__lsl_syscall":"Int","__lsl_syscall6":"Int","__lsl_mem_unpack":"Int","__lsl_byte_copy":"Int","__lsl_text_byte":"Int","__lsl_text_byte_length":"Int","__lsl_text_scan_digits":"Int","__lsl_text_digits":"Int","atomic_add":"Int","atomic_xchg":"Int","atomic_cas":"Int","thread_spawn":"Int","thread_join":"Int","cpu_count":"Int","popcount":"Int","trailing_zeros":"Int","Float":"Float","sqrt":"Float","__lsl_float_from_bits":"Float","float_sum":"Float","float_dot":"Float","__lsl_wall_time":"Float","Bool":"Bool","__lsl_isatty":"Bool","__lsl_stdin_eof":"Bool","input_eof":"Bool","last_error":"Any","String":"String","chr":"String","arg":"Any","input":"String","readfile":"String","type":"String","capture":"String","__lsl_capture":"String","capture_clean":"String","__lsl_capture_clean":"String","capture_stream":"String","capture_stream_clean":"String","capture_input":"String","capture_input_clean":"String","capture_input_stream":"String","capture_input_stream_clean":"String","__lsl_capture_input_timeout":"String","__lsl_run_timeout":"Int","capture_stderr":"String","executable_path":"String","__lsl_text_from_bytes":"String","__lsl_text_piece":"String","__lsl_floatarray_bytes":"String","clock":"String","monotonic":"Float","__lsl_monotonic":"Float","exists":"Bool","cwd":"String","chdir":"None","remove_path":"None","listdir":"List","__lsl_list_directory":"List","eprint":"None","__lsl_rename":"Int","native_name_equal":"Bool","__lsl_sleep":"None","atomic_pause":"None","help":"None","__lsl_set_append":"None","__lsl_set_store":"None","List":"List","sorted":"List","dedup":"List","__lsl_text_split_byte":"List","set":"Set","__lsl_new_set":"Set","Tuple":"Tuple","RealArray":"RealArray","IntArray":"IntArray","__lsl_int_zeros":"IntArray","FloatArray":"FloatArray","float_zeros":"FloatArray","float_matmul":"FloatArray","__lsl_floatarray_from_bytes":"FloatArray","ByteArray":"ByteArray","readbytes":"ByteArray","__lsl_byte_zeros":"ByteArray","Dictionary":"Dictionary"}
 
 function return_type_value(function_returns, key):
     value = function_returns[key]
@@ -373,6 +374,9 @@ function infer_expression_type(syntax, types, function_returns):
                     receiver_class = receiver_type[9:len(receiver_type)]
                 end
                 receiver_method = receiver_class + "__" + member
+                if receiver_type.startswith("Instance:") and DISPATCH_PREFIX + receiver_method in function_returns:
+                    return return_type_value(function_returns, DISPATCH_PREFIX + receiver_method)
+                end
                 if receiver_method in function_returns:
                     return return_type_value(function_returns, receiver_method)
                 end
@@ -900,6 +904,241 @@ function resolve_method_name(classes, functions, class_name, method_name):
         end
     end
     return ""
+end
+
+# Volání metody na instanci se rozhoduje za běhu podle čísla třídy
+# (runtime: +56 slovníku instance), pokud některý potomek metodu přepisuje.
+# Rozcestníky jsou obyčejné funkce LSL, které frontend přidá do programu:
+#   __lsldispatch__T__m: přijímač je instance T nebo potomka,
+#   __lsldispatchany__m: přijímač bez známé třídy, metodu má víc tříd.
+DISPATCH_PREFIX = "__lsldispatch__"
+DISPATCH_ANY_PREFIX = "__lsldispatchany__"
+
+function class_id(classes, class_name):
+    index = 1
+    for name in classes.keys():
+        if name == class_name:
+            return index
+        end
+        index += 1
+    end
+    return 0
+end
+
+function class_descends(classes, class_name, ancestor):
+    current = class_name
+    depth = 0
+    while current != "":
+        if current == ancestor:
+            return True
+        end
+        current = class_parent_name(classes, current)
+        depth += 1
+        if depth > len(classes):
+            return False
+        end
+    end
+    return False
+end
+
+# Cíl volání receiver.method() pro přijímač se statickou třídou: rozcestník,
+# existuje-li, jinak staticky nalezená metoda.
+function method_target(classes, functions, class_name, method_name, instance_receiver):
+    if instance_receiver:
+        dispatch = DISPATCH_PREFIX + class_name + "__" + method_name
+        if dispatch in functions:
+            return dispatch
+        end
+    end
+    return resolve_method_name(classes, functions, class_name, method_name)
+end
+
+function method_takes_self(declaration):
+    return len(declaration["parameters"]) > 0 and declaration["parameters"][0] == "self"
+end
+
+function copy_tree(value):
+    if __lsl_type_code(value) == 3:
+        result = {}
+        for key in value.keys():
+            result[key] = copy_tree(value[key])
+        end
+        return result
+    elif __lsl_type_code(value) == 2:
+        return [copy_tree(item) for item in value]
+    end
+    return value
+end
+
+function set_tree_field(value, field, field_value):
+    if __lsl_type_code(value) == 3:
+        if "kind" in value:
+            value[field] = field_value
+        end
+        for key in value.keys():
+            call set_tree_field(value[key], field, field_value)
+        end
+    elif __lsl_type_code(value) == 2:
+        for item in value:
+            call set_tree_field(item, field, field_value)
+        end
+    end
+end
+
+# Zdroj rozcestníku: větve podle čísla třídy, groups = [[čísla], cíl].
+# Jména tříd z modulů obsahují @ (@lsl_module_N@): zdroj používá zástupná
+# jména lsl_dispatch_N, skutečná doplní rename_dispatch_names po parsování.
+function dispatch_source(name, parameters, groups, fallback, method_name, mismatched):
+    forwarded = ", ".join(parameters)
+    text = "function lsl_dispatch_function(" + ", ".join(parameters) + "):" + chr(10)
+    text += "    lsl_dispatch_class = __lsl_instance_class(self)" + chr(10)
+    group_index = 0
+    for group in groups:
+        tests = " or ".join(["lsl_dispatch_class == " + String(number) for number in group[0]])
+        text += "    if " + tests + ":" + chr(10)
+        text += "        return lsl_dispatch_" + String(group_index) + "(" + forwarded + ")" + chr(10)
+        text += "    end" + chr(10)
+        group_index += 1
+    end
+    if len(mismatched) > 0:
+        tests = " or ".join(["lsl_dispatch_class == " + String(number) for number in mismatched])
+        text += "    if " + tests + ":" + chr(10)
+        text += "        Error(TypeError: \"method " + method_name + " of this class takes different parameters\")" + chr(10)
+        text += "    end" + chr(10)
+    end
+    if fallback != "":
+        text += "    return lsl_dispatch_fallback(" + forwarded + ")" + chr(10)
+    else:
+        text += "    if lsl_dispatch_class == 0:" + chr(10)
+        text += "        Error(AttributeError: \"method call requires a class instance, got \" + type(self))" + chr(10)
+        text += "    end" + chr(10)
+        text += "    Error(AttributeError: \"object has no method " + method_name + "\")" + chr(10)
+    end
+    text += "end" + chr(10)
+    return text
+end
+
+function rename_dispatch_names(value, names):
+    if __lsl_type_code(value) == 3:
+        if value.get("kind", "") == "name" and value["name"] in names:
+            value["name"] = names[value["name"]]
+        end
+        for key in value.keys():
+            call rename_dispatch_names(value[key], names)
+        end
+    elif __lsl_type_code(value) == 2:
+        for item in value:
+            call rename_dispatch_names(item, names)
+        end
+    end
+end
+
+function add_dispatch_function(program, functions, text, base, name, groups, fallback):
+    parsed = parser.parse("<method dispatch>", text)
+    declaration = parsed[0]
+    declaration["name"] = name
+    names = {"lsl_dispatch_fallback": fallback}
+    index = 0
+    for group in groups:
+        names["lsl_dispatch_" + String(index)] = group[1]
+        index += 1
+    end
+    call rename_dispatch_names(declaration["body"], names)
+    if "defaults" in base:
+        declaration["defaults"] = copy_tree(base["defaults"])
+    end
+    for field in ["path", "internal_abi"]:
+        if field in base:
+            call set_tree_field(declaration, field, base[field])
+        end
+    end
+    call set_tree_field(declaration, "line", base["line"])
+    program.append(declaration)
+    functions[declaration["name"]] = declaration
+end
+
+function add_method_dispatchers(program, classes, functions):
+    if len(classes) < 2:
+        return None
+    end
+    method_names = {}
+    for function_name in functions.keys():
+        declaration = functions[function_name]
+        if "class_name" in declaration and method_takes_self(declaration):
+            method_names[declaration["method_name"]] = True
+        end
+    end
+    for method_name in method_names.keys():
+        # Přijímač se statickou třídou T: potomci T s jinou metodou.
+        for class_name in classes.keys():
+            base_name = resolve_method_name(classes, functions, class_name, method_name)
+            if base_name == "" or not method_takes_self(functions[base_name]):
+                continue
+            end
+            base = functions[base_name]
+            groups = {}
+            mismatched = []
+            for other in classes.keys():
+                if other != class_name and class_descends(classes, other, class_name):
+                    resolved = resolve_method_name(classes, functions, other, method_name)
+                    if resolved != base_name:
+                        if len(functions[resolved]["parameters"]) != len(base["parameters"]) or not method_takes_self(functions[resolved]):
+                            mismatched.append(class_id(classes, other))
+                        else:
+                            if resolved not in groups:
+                                groups[resolved] = []
+                            end
+                            groups[resolved].append(class_id(classes, other))
+                        end
+                    end
+                end
+            end
+            if len(groups) == 0 and len(mismatched) == 0:
+                continue
+            end
+            branches = [[groups[target], target] for target in groups.keys()]
+            dispatch_name = DISPATCH_PREFIX + class_name + "__" + method_name
+            text = dispatch_source(dispatch_name, base["parameters"], branches, base_name, method_name, mismatched)
+            call add_dispatch_function(program, functions, text, base, dispatch_name, branches, base_name)
+        end
+        # Přijímač bez známé třídy: všechny třídy s metodou.
+        groups = {}
+        mismatched = []
+        first = ""
+        for class_name in classes.keys():
+            resolved = resolve_method_name(classes, functions, class_name, method_name)
+            if resolved == "":
+                continue
+            end
+            if first == "" and method_takes_self(functions[resolved]):
+                first = resolved
+            end
+        end
+        if first == "":
+            continue
+        end
+        for class_name in classes.keys():
+            resolved = resolve_method_name(classes, functions, class_name, method_name)
+            if resolved == "":
+                continue
+            end
+            if len(functions[resolved]["parameters"]) != len(functions[first]["parameters"]) or not method_takes_self(functions[resolved]):
+                mismatched.append(class_id(classes, class_name))
+            else:
+                if resolved not in groups:
+                    groups[resolved] = []
+                end
+                groups[resolved].append(class_id(classes, class_name))
+            end
+        end
+        if len(groups) + len(mismatched) < 2:
+            continue
+        end
+        branches = [[groups[target], target] for target in groups.keys()]
+        text = dispatch_source(DISPATCH_ANY_PREFIX + method_name, functions[first]["parameters"], branches, "", method_name, mismatched)
+        call add_dispatch_function(program, functions, text, functions[first], DISPATCH_ANY_PREFIX + method_name, branches, "")
+    end
+    return None
 end
 
 function populate_inherited_returns(classes, functions, result):
@@ -1871,7 +2110,7 @@ function source_has_directive(source, directive):
 end
 
 # Výstup je společný kontrakt frontendu a backendu, bez registrů a bytových offsetů.
-function analyze(path, source, program, internal_abi, lazy_functions=None):
+function analyze(path, source, program, internal_abi, lazy_functions=None, method_dispatch=False):
     if lazy_functions == None:
         lazy_functions = {}
     end
@@ -1880,6 +2119,9 @@ function analyze(path, source, program, internal_abi, lazy_functions=None):
     classes = class_table(path, lines, program)
     call validate_class_hierarchy(path, lines, classes)
     functions = function_table(path, lines, program)
+    if method_dispatch:
+        call add_method_dispatchers(program, classes, functions)
+    end
     noreturn = flow.noreturn_functions(functions)
     parameter_types = dynamic_parameter_types(functions)
     # Runtime napsaný v LSL pracuje jen se surovými slovy: parametry jsou Int.

@@ -2,6 +2,8 @@
   "reference": "0.10.10",
   "note": "Záměrné odchylky od referenčního překladače. Každá položka: test, číslo případu (první slovo řádku), očekávaný řádek kandidáta a důvod. Nic jiného se lišit nesmí.",
   "allowed": [
-    {"test": "differential_int_conformance", "case": "1431", "candidate": "1431 True", "reason": "0.10.12: `in` na List/Tuple používá rovnost ==, (1, 2) in [..., (1, 2)] je True"}
+    {"test": "differential_int_conformance", "case": "1431", "candidate": "1431 True", "reason": "0.10.12: `in` na List/Tuple používá rovnost ==, (1, 2) in [..., (1, 2)] je True"},
+    {"test": "float_unboxed_conformance", "case": "returned", "candidate": "loop 65.0 [65.0, 1.5] Float", "reason": "0.11.2: print vyhodnotí všechny argumenty a pak zapíše celý řádek jedním write() (jako Python); funkce volaná v argumentu, která sama tiskne, už nevypíše svůj řádek doprostřed"},
+    {"test": "float_unboxed_conformance", "case": "66.0", "candidate": "returned 66.0", "reason": "0.11.2: print vyhodnotí všechny argumenty a pak zapíše celý řádek jedním write() (jako Python); funkce volaná v argumentu, která sama tiskne, už nevypíše svůj řádek doprostřed"}
   ]
 }

@@ -1,9 +1,9 @@
 literal 1.5 0.5 0.5
 square 4.0 2.0
-returned loop 65.0 [65.0, 1.5] Float
+loop 65.0 [65.0, 1.5] Float
 int division 2.5
 copy 65.0 66.0
-66.0
+returned 66.0
 any 8.5
 add 5.0 5.0
 sub 1.0 -1.0

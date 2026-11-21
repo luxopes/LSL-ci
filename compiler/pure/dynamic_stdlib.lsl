@@ -383,7 +383,7 @@ function __lsl_help_text(topic):
         "man": "lsl man [TOPIC]\nOpen the offline version of the web manual in a terminal browser.\nArrows/PgUp/PgDn scroll; Enter opens; / searches; n finds next; Esc returns; q exits.\nlsl man --plain [TOPIC] prints plain text (also used automatically for pipes).\nExamples: lsl man random; lsl man --plain reference.",
         "update": "lsl update                     Update LSL itself from the signed stable channel.\nlsl update NAME                Update an installed per-user library.\nlsl update --check             Check for a new LSL version without installing.\nsudo /usr/local/bin/lsl update --system  Update the system installation.\nsudo /usr/local/bin/lsl update --system --rollback  Restore the previous version.\nEd25519 signature, version, platform, size and SHA-256 are verified before activation.\n--allow-downgrade is an explicit developer override.",
         "origin": "lsl origin [NAME]\nWithout NAME print the active registry URL. With NAME verify the installed library\nagainst its recorded SHA-256 and print its name, origin, source URL and hash.",
-        "compile": "lsl compile [--unsafe] SOURCE OUTPUT\nCompile LSL source into a native Linux x86_64 ELF. The default is checked compilation.\n--unsafe explicitly enables the unsafe compiler mode. Compilation does not run the program.",
+        "compile": "lsl compile [--unsafe] [--target NAME] [--system-bindings DIR]... SOURCE OUTPUT\nCompile LSL source into a native executable. The default is checked compilation.\n--unsafe explicitly enables the unsafe compiler mode.\n--target NAME selects the target (default linux-x86_64; linux-x86_64-gnu for C libraries).\n--system-bindings DIR adds a directory of trusted system bindings (repeatable;\n<prefix>/lib/lsl/system is always searched). Compilation does not run the program.",
         "config": "lsl config ENTRY\nEvaluate a validated LSL configuration graph and print its merged configuration.\nEvaluation runs with time and resource limits.",
         "server": "lsl server [OPTIONS]\nServe static files: --dir ROOT --bind IPV4 --port PORT --once --max-requests N.\nFor HTTPS supply both --tls-cert FILE and --tls-key FILE (system nginx/OpenSSL).\nRun lsl server --help for defaults and all options.",
         "sandbox": "lsl sandbox [OPTIONS] SOURCE [ARG...]\nCompile and run with capability and resource limits.\n--profile strict|server --timeout SECONDS --memory BYTES --read PATH --write PATH.\nRequires the system sandbox tools and a systemd user session. See lsl sandbox --help.",
@@ -480,7 +480,7 @@ function __lsl_help_text(topic):
     if topic == "":
         names = topics.keys()
         call names.sort()
-        return "Lux Simple Lang (LSL) 0.11.1" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
+        return "Lux Simple Lang (LSL) 0.11.2" + chr(10) + "Use help(\"TOPIC\") for details; lsl man opens the full offline manual." + chr(10) + "topics: " + " ".join(names)
     end
     about = __lsl_library_about(topic)
     if topic not in topics:
@@ -606,7 +606,7 @@ function __lsl_about_text(name):
         Error(TypeError: "about name must be a String")
     end
     if name == "":
-        return "Lux Simple Lang (LSL) 0.11.1" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
+        return "Lux Simple Lang (LSL) 0.11.2" + chr(10) + "A small self-hosted programming language: the compiler runs on Linux, Windows and macOS, translates to LuxIR and builds native programs without libc for Linux (x86_64, arm64, riscv64), Windows, macOS, WebAssembly and bare metal RISC-V. Programs read like scripts, run as native code, and can use declarative configuration, AI clients, GUI packages and optional CUDA tensors." + chr(10) + "Website and manual: https://lsl.lux-ai.cz/  (offline: lsl man)" + chr(10) + "License: MIT"
     end
     about = __lsl_library_about(name)
     if about == "":
@@ -864,20 +864,30 @@ function __lsl_rang_list(start, stop, step):
     if step == 0:
         Error(ValueError: "rang step must not be zero")
     end
-    span = stop - start
-    if (step > 0 and span > 0 and span // step > 100000000) or (step < 0 and span < 0 and span // step > 100000000):
+    # Rozdíl i další hodnota mohou u kraje Int64 přetéct: odhad počtu ve
+    # Float a krok jen tehdy, když nepřeteče (stejně jako cyklus for).
+    span = Float(stop) - Float(start)
+    if span / step > 100000000.0:
         Error(ValueError: "rang value exceeds 100000000 elements")
     end
     result = []
     value = start
     if step > 0:
+        last = 9223372036854775807 - step
         while value < stop:
             result.append(value)
+            if value > last:
+                break
+            end
             value += step
         end
     else:
+        last = -9223372036854775807 - 1 - step
         while value > stop:
             result.append(value)
+            if value < last:
+                break
+            end
             value += step
         end
     end

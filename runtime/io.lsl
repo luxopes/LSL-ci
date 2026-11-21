@@ -115,6 +115,13 @@ function rt_runtime_stdout_flush():
     return 0
 end
 
+# 1, když stdout jde do bufferu (soubor, bez vláken): print pak nemusí
+# skládat řádek do jednoho zápisu.
+function rt_runtime_stdout_buffered():
+    base = core.state()
+    return __lsl_qbe_load64(base + THREADS) == 0 and __lsl_qbe_load64(base + STDOUT_MODE) == MODE_BUFFERED
+end
+
 # Výsledek jako write(2) při přímém zápisu.
 function rt_runtime_stdout_write(bytes, count):
     if count <= 0:

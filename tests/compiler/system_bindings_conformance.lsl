@@ -2,6 +2,8 @@
 # důvěryhodný (smí volat C i z veřejného programu), má přednost před místním
 # souborem stejného jména; místní modul s voláním C je dál chyba; hlavička
 # `# lsl: internal-abi` mimo zdroje LSL a systémové adresáře dá varování W3001.
+# 0.11.2: hlavička v načteném modulu programu bez ní dá W3002, lsl compile
+# hlavičku dodrží stejně jako lslc.
 compiler = arg(1)
 root = arg(2) + "/system-bindings"
 call mkdir(root)
@@ -36,3 +38,10 @@ result = compile(["--system-bindings", root + "/app/../sys/", root + "/sys/../sy
 print "normalized paths:", result[0], result[1].find("W3001") >= 0
 result = compile(["--system-bindings"])
 print "missing directory argument:", result[0]
+call writefile(root + "/app/imod.lsl", "# lsl: internal-abi\nfunction value():\n    return 7\nend\n")
+call writefile(root + "/app/use_imod.lsl", "load imod\nprint imod.value()\n")
+result = compile([root + "/app/use_imod.lsl", root + "/m8"])
+print "ignored module header:", result[0], result[1].find("warning[W3002]") >= 0, capture(root + "/m8", []).strip()
+call writefile(root + "/app/abi_json.lsl", "# lsl: internal-abi\nload json\nprint json.encode([0, 1])\n")
+lsl_output = capture("./lsl", ["compile", root + "/app/abi_json.lsl", root + "/m9"])
+print "lsl compile honours header:", capture_status(), capture_stderr().find("W3001") >= 0, capture(root + "/m9", []).strip()

@@ -367,11 +367,11 @@ end
 call require_success(run_compiler(["compiler/pure/cli.lsl", cli_test]), "compile stdin CLI")
 call require_hardened_elf(cli_test)
 help_output = capture(cli_test, ["--help"])
-expected_help = "Lux Simple Lang (LSL) 0.11.1" + chr(10)
+expected_help = "Lux Simple Lang (LSL) 0.11.2" + chr(10)
 expected_help += chr(10)
 expected_help += "Usage:" + chr(10)
 expected_help += "  lsl [SOURCE [ARG...]]" + chr(10)
-expected_help += "  lsl compile [--unsafe] [--target NAME] SOURCE OUTPUT" + chr(10)
+expected_help += "  lsl compile [--unsafe] [--target NAME] [--system-bindings DIR]... SOURCE OUTPUT" + chr(10)
 expected_help += "  lsl config ENTRY" + chr(10)
 expected_help += "  lsl install NAME" + chr(10)
 expected_help += "  lsl install --config FILE" + chr(10)
@@ -432,11 +432,11 @@ if capture_status() != 0 or tui_keys_output != "buffered terminal keys passed" +
     Error(TestFailure: "buffered terminal keys differ")
 end
 version_output = capture(cli_test, ["version"])
-if capture_status() != 0 or version_output != "0.11.1" + chr(10):
+if capture_status() != 0 or version_output != "0.11.2" + chr(10):
     Error(TestFailure: "CLI version output differs")
 end
 version_flag_output = capture(cli_test, ["--version"])
-if capture_status() != 0 or version_flag_output != "0.11.1" + chr(10):
+if capture_status() != 0 or version_flag_output != "0.11.2" + chr(10):
     Error(TestFailure: "CLI --version output differs")
 end
 if not emulated:
@@ -848,7 +848,11 @@ boundary_tests = [
     "differential_int_conformance",
     "differential_equal_conformance",
     "float_divmod_local_conformance",
-    "float_unboxed_conformance"
+    "float_unboxed_conformance",
+    # 0.11.2: volání metod podle třídy za běhu, volání ne-funkce, klíče a rang.
+    "method_dispatch_conformance",
+    "callable_value_conformance",
+    "dict_key_rang_conformance"
 ]
 for boundary_name in boundary_tests:
     boundary_test = test_path(boundary_name)

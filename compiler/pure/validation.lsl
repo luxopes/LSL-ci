@@ -318,6 +318,7 @@ function builtin_arities():
     builtin_arity["__lsl_raw_int"] = 1
     builtin_arity["__lsl_string_chars"] = 1
     builtin_arity["__lsl_type_code"] = 1
+    builtin_arity["__lsl_instance_class"] = 1
     builtin_arity["__lsl_typed_int"] = 1
     builtin_arity["__lsl_unbox_bool"] = 1
     builtin_arity["__lsl_unbox_int"] = 1
@@ -940,7 +941,7 @@ function expression(state, syntax):
             elif target["name"] == "__lsl_string_chars":
                 call expression(state, syntax["arguments"][0])
                 return
-            elif target["name"] == "__lsl_type_code":
+            elif target["name"] == "__lsl_type_code" or target["name"] == "__lsl_instance_class":
                 call expression(state, syntax["arguments"][0])
                 return
             elif target["name"] == "__lsl_box_bool":
@@ -1419,11 +1420,15 @@ function expression(state, syntax):
             receiver_type = semantic.infer_expression_type(target["target"], state["types"], state["function_returns"])
             dynamic_class = semantic.dynamic_method_class(state["classes"], state["functions"], receiver_type, target["name"])
             if dynamic_class == "@ambiguous":
-                if state["error_label"] != "":
-                    call record_error(state, syntax, "method_supported", "AttributeError", "method " + target["name"] + " is defined by several classes and the receiver's class is not known")
-                    return
+                if semantic.DISPATCH_ANY_PREFIX + target["name"] not in state["functions"]:
+                    if state["error_label"] != "":
+                        call record_error(state, syntax, "method_supported", "AttributeError", "method " + target["name"] + " is defined by several classes and the receiver's class is not known")
+                        return
+                    end
+                    call semantic.unsupported(state["path"], state["lines"], syntax, "method " + target["name"] + " is defined by several classes and the receiver's class is not known", "create the instance in this function, or call a module function that takes the instance")
                 end
-                call semantic.unsupported(state["path"], state["lines"], syntax, "method " + target["name"] + " is defined by several classes and the receiver's class is not known", "create the instance in this function, or call a module function that takes the instance")
+                # Třídu přijímače určí rozcestník za běhu.
+                receiver_type = "Instance:@any"
             elif dynamic_class != "":
                 receiver_type = "Instance:" + dynamic_class
             end
@@ -1533,7 +1538,11 @@ function expression(state, syntax):
                 else:
                     class_name = receiver_type[9:len(receiver_type)]
                 end
-                native_method_name = semantic.resolve_method_name(state["classes"], state["functions"], class_name, target["name"])
+                if class_name == "@any":
+                    native_method_name = semantic.DISPATCH_ANY_PREFIX + target["name"]
+                else:
+                    native_method_name = semantic.method_target(state["classes"], state["functions"], class_name, target["name"], receiver_type.startswith("Instance:"))
+                end
                 if native_method_name == "":
                     if state["error_label"] != "":
                         call record_error(state, syntax, "class_method", "AttributeError", "unknown class method: " + target["name"])
@@ -1787,11 +1796,18 @@ function expression(state, syntax):
                 call expression(state, range_call)
                 return
             else:
+                unknown_message = "unknown native function: " + target["name"]
+                unknown_help = "declare the function or assign a Function value before calling it"
+                if target["name"].startswith("@lsl_module_"):
+                    # Vnitřní jméno modulu (@lsl_module_N@jméno) uživateli nic neřekne.
+                    unknown_message = "module has no function " + target["name"][target["name"].find("@", 1) + 1:]
+                    unknown_help = "check the function name in lsl help MODULE"
+                end
                 if state["error_label"] != "":
-                    call record_error(state, syntax, "unknown_function", "NameError", "unknown native function: " + target["name"])
+                    call record_error(state, syntax, "unknown_function", "NameError", unknown_message)
                     return
                 end
-                call semantic.unsupported(state["path"], state["lines"], syntax, "unknown native function: " + target["name"], "declare the function or assign a Function value before calling it")
+                call semantic.unsupported(state["path"], state["lines"], syntax, unknown_message, unknown_help)
             end
         end
         arguments = syntax["arguments"]

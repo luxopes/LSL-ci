@@ -41,7 +41,7 @@ function prepare(path, source, stdlib_source, safety_mode, internal_abi, platfor
     # Bez explicitního gc(): automatický GC stačí. Měřeno 11. 10. 2026:
     # malý program o ~10 ms rychleji, velký zdroj o ~1,5 % rychleji a se
     # stejnou nebo nižší paměťovou špičkou.
-    unit = validation.prepare(semantic.analyze(path, source, program, internal_abi, library_functions))
+    unit = validation.prepare(semantic.analyze(path, source, program, internal_abi, library_functions, True))
     unit["platform_module"] = platform_module
     # Knihovny systému z hlaviček `# lsl: link` (cíl linux-x86_64-gnu).
     unit["libraries"] = List(linker.linked_libraries)

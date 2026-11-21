@@ -100,6 +100,33 @@ print "listener records after free:", glib.record_count() - count
 print "signal list empty:", __lsl_qbe_load64(signal) == signal, __lsl_qbe_load64(signal + 8) == signal
 call __lsl_qbe_call1(__lsl_symbol("free"), signal)
 
+# 3b. Pohodlné obaly (0.11.2): jednorázové a odebrané zdroje uvolní záznam
+# samy (timeout_add, idle_add předávají callback_destroy).
+count = glib.record_count()
+once_calls = [0]
+function once():
+    once_calls[0] += 1
+    return False
+end
+function quit_loop():
+    call glib.main_quit()
+    return False
+end
+pending = []
+for index in rang(1000):
+    call glib.timeout_add(1, once)
+    pending.append(glib.timeout_add(100000, once))
+end
+for index in rang(500):
+    call glib.idle_add(once)
+end
+for id in pending:
+    call glib.source_remove(id)
+end
+call glib.timeout_add(500, quit_loop)
+call glib.main()
+print "one-shot calls:", once_calls[0], "records left:", glib.record_count() - count
+
 # 4. Zpětné volání z jiného vlákna ukončí proces (abort) s hláškou.
 status = run(executable_path(), ["thread"])
 print "foreign thread status:", status

@@ -1,8 +1,8 @@
 # lsl: runtime
 # Dictionary: +0 tag 3, +8 počet, +16 kapacita, +24 klíče, +32 hodnoty
 # (pořadí vložení), +40 index (0 = malý slovník bez indexu), +48 počet slotů
-# indexu (mocnina 2). Položka indexu: bity 0-31 pozice + 1 (0 = prázdný slot),
-# bit 32 klíč je String, bity 33-63 horních 31 bitů hashe; slot se volí
+# indexu (mocnina 2), +56 číslo třídy instance (0 = obyčejný slovník).
+# Položka indexu: bity 0-31 pozice + 1 (0 = prázdný slot), bit 32 klíč je String, bity 33-63 horních 31 bitů hashe; slot se volí
 # z týchž bitů. Formát čte i contains, clear a GC.
 load core
 load strings
@@ -13,6 +13,7 @@ DICT_KEYS = 24
 DICT_VALUES = 32
 DICT_INDEX = 40
 DICT_SLOTS = 48
+DICT_CLASS = 56
 
 # Šablona položky indexu: (hash >> 33) << 33 | String << 32. Hash: seed
 # procesu, FNV-1a pro String, hodnota zabaleného skaláru nebo surové slovo,
@@ -157,8 +158,9 @@ function dict_grow(dict):
 end
 
 function rt_runtime_dict_new():
-    dict = __lsl_qbe_call1(__lsl_symbol("rt_runtime_alloc"), 56)
+    dict = __lsl_qbe_call1(__lsl_symbol("rt_runtime_alloc"), 64)
     __lsl_qbe_store64(dict, 3)
+    __lsl_qbe_store64(dict + DICT_CLASS, 0)
     __lsl_qbe_store64(dict + DICT_COUNT, 0)
     __lsl_qbe_store64(dict + DICT_CAPACITY, 16)
     __lsl_qbe_store64(dict + DICT_INDEX, 0)
@@ -166,6 +168,33 @@ function rt_runtime_dict_new():
     __lsl_qbe_store64(dict + DICT_KEYS, __lsl_qbe_call1(__lsl_symbol("rt_runtime_alloc_raw"), 128))
     __lsl_qbe_store64(dict + DICT_VALUES, __lsl_qbe_call1(__lsl_symbol("rt_runtime_alloc_raw"), 128))
     return dict
+end
+
+# Klíč slovníku nesmí být měnitelná kolekce (List 2, Dictionary 3, Set 16):
+# po změně by měl jiný hash a slovník by ho nenašel.
+function rt_runtime_mutable_key(value):
+    if core.rt_runtime_is_heap_object(value):
+        tag = __lsl_qbe_load64(value)
+        if tag == 2 or tag == 3 or tag == 16:
+            return tag
+        end
+    end
+    return 0
+end
+
+# Instance třídy je slovník polí s číslem třídy (1..počet tříd programu);
+# podle něj volání metody najde přepsanou metodu potomka.
+function rt_runtime_instance_new(class_id):
+    dict = rt_runtime_dict_new()
+    __lsl_qbe_store64(dict + DICT_CLASS, class_id)
+    return dict
+end
+
+function rt_runtime_instance_class(value):
+    if core.rt_runtime_is_heap_object(value) and __lsl_qbe_load64(value) == 3:
+        return __lsl_qbe_load64(value + DICT_CLASS)
+    end
+    return 0
 end
 
 function rt_runtime_dict_get(dict, key):

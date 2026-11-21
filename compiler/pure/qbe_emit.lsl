@@ -882,14 +882,22 @@ function native_join(shared):
     return [s["lines"],[]]
 end
 function dictionary_key(s,value):
-    if not s["internal"] and value[1] in ["Any","Set"]:
-        code = rt(s,"type_code",[value[0]],"Int",False)[0]
-        invalid = temp(s,"eq("+typed(code,"Int64")+", 16)","w")
+    if not s["internal"] and value[1] in ["Any","Set","List","Dictionary"]:
+        # List, Dictionary i Set (i ze seznamu nebo parametru, kde typ při
+        # překladu neznáme) by po změně měly jiný hash.
+        code = rt(s,"mutable_key",[value[0]],"Int",False)[0]
+        invalid = temp(s,"ne("+typed(code,"Int64")+", 0)","w")
         bad = label(s)
         good = label(s)
         call jump_if(s,invalid,bad,good)
         call mark(s,bad)
+        set_key = label(s)
+        other_key = label(s)
+        call jump_if(s,temp(s,"eq("+typed(code,"Int64")+", 16)","w"),set_key,other_key)
+        call mark(s,set_key)
         call raise_error(s,"TypeError: mutable Set cannot be a Dictionary key")
+        call mark(s,other_key)
+        call raise_error(s,"TypeError: mutable collection cannot be a Dictionary key")
         call mark(s,good)
     end
     return boxed(s,value)
@@ -1787,7 +1795,7 @@ function class_arguments(s,node,declaration,skip):
 end
 function class_constructor(s,node):
     name = node["target"]["name"]
-    instance = rt(s,"dict_new",[],"Instance:"+name,False)
+    instance = rt(s,"instance_new",[String(semantic.class_id(s["unit"]["classes"],name))],"Instance:"+name,False)
     if class_validation_error(s,node,["constructor_keywords","arguments","constructor_arity"]):
         return instance
     end
@@ -1803,6 +1811,7 @@ function class_method(s,node):
     receiver = target["target"]
     is_origin = receiver["kind"] == "name" and receiver["name"] == "origin"
     class_name = ""
+    receiver_type = "Any"
     if is_origin:
         if class_validation_error(s,node,["origin_method"]):
             return ["0","Any"]
@@ -1816,7 +1825,11 @@ function class_method(s,node):
         end
         receiver_type = infer(s,receiver)
         dynamic_class = dynamic_method_class(s,receiver_type,target["name"])
-        if dynamic_class != "":
+        if dynamic_class == "@ambiguous":
+            # Rozcestník sám ověří instanci a vybere metodu podle třídy.
+            class_name = "@any"
+            receiver_type = "Instance:@any"
+        elif dynamic_class != "":
             # Instance bez statického typu: před voláním metody ověřit, že
             # jde o instanci (slovník polí); vyhodnotí se jen jednou.
             checked = function_call(s,"__lsl_require_instance",[expression(s,receiver)])
@@ -1829,7 +1842,13 @@ function class_method(s,node):
         end
         class_name = receiver_type[offset:len(receiver_type)]
     end
-    name = semantic.resolve_method_name(s["unit"]["classes"],s["unit"]["functions"],class_name,target["name"])
+    if is_origin:
+        name = semantic.resolve_method_name(s["unit"]["classes"],s["unit"]["functions"],class_name,target["name"])
+    elif class_name == "@any":
+        name = semantic.DISPATCH_ANY_PREFIX + target["name"]
+    else:
+        name = semantic.method_target(s["unit"]["classes"],s["unit"]["functions"],class_name,target["name"],receiver_type.startswith("Instance:"))
+    end
     declaration = s["unit"]["functions"][name]
     arguments = []
     if is_origin or (len(declaration["parameters"]) > 0 and declaration["parameters"][0] == "self"):
@@ -2295,6 +2314,21 @@ function statements(s,body,break_target,continue_target):
                     call store_name(s,target["name"],["0","None"],False)
                 end
             end
+        elif kind == "print" and not node.get("raw",False) and not s["runtime"]:
+            # Celý řádek jedním zápisem (rt print_line), viz runtime/numbers.lsl.
+            print_text = None
+            for expression_node in node["expressions"]:
+                piece = stringify(s,expression(s,expression_node))[0]
+                if print_text == None:
+                    print_text = piece
+                else:
+                    print_text = rt(s,"string_concat",[rt(s,"string_concat",[print_text,string(s," ")[0]],"String",False)[0],piece],"String",False)[0]
+                end
+            end
+            if print_text == None:
+                print_text = string(s,"")[0]
+            end
+            call rt(s,"print_line",[print_text],"None",False)
         elif kind == "print":
             raw = node.get("raw",False)
             for index in rang(len(node["expressions"])):
@@ -2350,7 +2384,7 @@ NATIVE = {
 "__lsl_run":["run","Int"],"__lsl_capture":["capture","String"],"__lsl_run_clean":["run_clean","Int"],"__lsl_capture_clean":["capture_clean","String"],"__lsl_monotonic":["clock","Float"],"__lsl_wall_time":["wall_time","Float"],
 "__lsl_unbox_int":["unbox_dynamic_int","Int"],"__lsl_unbox_bool":["unbox_dynamic_bool","Bool"],"__lsl_unbox_float":["unbox_dynamic_float","Float"],"__lsl_unbox_function":["unbox_dynamic_function","Function"],
 "__lsl_box_int":["box_int","Any"],"__lsl_box_bool":["box_bool","Any"],"__lsl_box_none":["box_none","Any"],
-"__lsl_type_code":["type_code","Int"],"__lsl_is_heap":["is_heap_object","Bool"],"__lsl_raw_equal":["equal_any","Int"],
+"__lsl_type_code":["type_code","Int"],"__lsl_instance_class":["instance_class","Int"],"__lsl_is_heap":["is_heap_object","Bool"],"__lsl_raw_equal":["equal_any","Int"],
 "__lsl_test_small_tables":["test_small_tables","None"],"__lsl_test_fd_fault":["test_fd_fault","Int"],"__lsl_object_table_mask":["object_table_mask","Int"],"__lsl_intern_table_mask":["intern_table_mask","Int"],
 "__lsl_float_accumulate":["float_accumulate","Float"],"__lsl_float_candidate_bits":["float_candidate_bits","Int"],"__lsl_float_from_decimal":["decimal_bits","Int"],"__lsl_decimal_compare":["decimal_compare","Int"],"__lsl_decimal_digits_compare":["decimal_digits_compare","Int"],"__lsl_float_nearer_upper":["float_nearer_upper","Bool"],"__lsl_float_from_int":["float_from_int","Float"],"__lsl_float_to_int":["float_to_int","Int"],"__lsl_float_from_bits":["float_new","Float"],
 "__lsl_text_byte_length":["text_byte_length","Int"],"__lsl_text_byte":["text_byte","Int"],"__lsl_byte_search":["text_search","Int"],"__lsl_byte_char_count":["text_char_count","Int"],"__lsl_text_byte_offset":["string_byte_offset","Int"],
@@ -3178,7 +3212,7 @@ function call_expression(s,node):
     elif name in NATIVE:
         helper = NATIVE[name]
         native_args = List(args)
-        if name.startswith("__lsl_") and name not in ["__lsl_is_heap","__lsl_type_code","__lsl_raw_equal"]:
+        if name.startswith("__lsl_") and name not in ["__lsl_is_heap","__lsl_type_code","__lsl_raw_equal","__lsl_instance_class"]:
             native_args = []
             object_arguments = OBJECT_NATIVE_ARGS.get(name,[])
             for index in rang(len(values)):
@@ -3214,7 +3248,20 @@ function call_expression(s,node):
     # An indirect function pointer uses the same SysV signature as direct QBE
     # functions. Public closure ABI tagging is handled by the boundary helpers.
     callable = expression(s,target)
-    address = rt(s,"unbox_dynamic_function",[callable[0]],"Int")[0]
+    if s["internal"] or callable[1] == "Function":
+        address = rt(s,"unbox_dynamic_function",[callable[0]],"Int")[0]
+    else:
+        # Jiná hodnota než funkce (seznam, číslo, None) dřív skočila na
+        # nesmyslnou adresu: TypeError místo pádu procesu.
+        address = rt(s,"callable_address",[boxed(s,callable)],"Int",False)[0]
+        valid = temp(s,"ne("+typed(address,"Int64")+", 0)","w")
+        bad = label(s)
+        good = label(s)
+        call jump_if(s,valid,good,bad)
+        call mark(s,bad)
+        call raise_error(s,source_error(s,"TypeError: called value is not a function",node))
+        call mark(s,good)
+    end
     return invoke(s,address,[boxed(s,value) for value in values],"Any")
 end
 function emit_function(shared,name,declaration,callback=False):

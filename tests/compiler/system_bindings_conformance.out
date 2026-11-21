@@ -6,3 +6,5 @@ internal-abi outside: 0 True 1
 internal-abi in system directory: 0 False 2
 normalized paths: 0 False
 missing directory argument: 2
+ignored module header: 0 True 7
+lsl compile honours header: 0 True [null,1]

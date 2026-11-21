@@ -23,6 +23,7 @@
 
 PRIORITY_HIGH = -100
 PRIORITY_DEFAULT = 0
+PRIORITY_DEFAULT_IDLE = 200
 PRIORITY_LOW = 300
 
 handlers = []
@@ -190,12 +191,23 @@ end
 function record_free(handle):
     address = raw_address(handle)
     index = len(handlers) - 1
-    while index >= 0:
+    while index >= 1:
         if __lsl_address(handlers[index]) == address:
             del(handlers[index])
             return True
         end
         index -= 1
+    end
+    # První záznam bez indexu 0: program s `# lsl: internal-abi` překládá
+    # i tento modul ve vnitřní ABI, kde je 0 totéž slovo jako None.
+    for record in handlers:
+        if __lsl_address(record) == address:
+            call handlers.reverse()
+            call handlers.pop()
+            call handlers.reverse()
+            return True
+        end
+        break
     end
     return False
 end
@@ -304,16 +316,18 @@ function pump():
 end
 
 # Obsluha bez argumentů se volá každých interval ms, dokud vrací True.
+# Varianty *_full s callback_destroy: GLib záznam uvolní, až zdroj skončí
+# (obsluha vrátí False nebo source_remove), dřív záznam zůstal navždy.
 function timeout_add(interval, handler):
-    return __lsl_qbe_call3(__lsl_symbol("g_timeout_add"), ptr(interval), callback_first(), record_new(handler, 0))
+    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_full"), PRIORITY_DEFAULT, ptr(interval), callback_first(), record_new(handler, 0), callback_destroy())
 end
 
 function timeout_add_seconds(interval, handler):
-    return __lsl_qbe_call3(__lsl_symbol("g_timeout_add_seconds"), ptr(interval), callback_first(), record_new(handler, 0))
+    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_seconds_full"), PRIORITY_DEFAULT, ptr(interval), callback_first(), record_new(handler, 0), callback_destroy())
 end
 
 function idle_add(handler):
-    return __lsl_qbe_call2(__lsl_symbol("g_idle_add"), callback_first(), record_new(handler, 0))
+    return __lsl_qbe_call4(__lsl_symbol("g_idle_add_full"), PRIORITY_DEFAULT_IDLE, callback_first(), record_new(handler, 0), callback_destroy())
 end
 
 # Podmínky deskriptoru pro fd_add (GIOCondition).
@@ -325,7 +339,7 @@ IO_HUP = 16
 # Deskriptor (soket net/tls, roura) v hlavní smyčce: handler(fd, podmínky)
 # se volá, když nastane některá z podmínek, dokud vrací True; vrací id zdroje.
 function fd_add(fd, condition, handler):
-    return __lsl_qbe_call6(__lsl_symbol("g_unix_fd_add_full"), PRIORITY_DEFAULT, ptr(fd), ptr(condition), callback_third(), record_new(handler, 2), 0)
+    return __lsl_qbe_call6(__lsl_symbol("g_unix_fd_add_full"), PRIORITY_DEFAULT, ptr(fd), ptr(condition), callback_third(), record_new(handler, 2),callback_destroy())
 end
 
 function source_remove(id):
@@ -334,7 +348,7 @@ end
 
 # Signál UNIXu (SIGUSR1 = 10, SIGUSR2 = 12, SIGTERM = 15) v hlavní smyčce.
 function unix_signal_add(signum, handler):
-    return __lsl_qbe_call5(__lsl_symbol("g_unix_signal_add_full"), PRIORITY_HIGH, ptr(signum), callback_first(), record_new(handler, 0), 0)
+    return __lsl_qbe_call5(__lsl_symbol("g_unix_signal_add_full"), PRIORITY_HIGH, ptr(signum), callback_first(), record_new(handler, 0),callback_destroy())
 end
 
 # Spustí program na pozadí (hledá se v PATH); GLib potomka sklidí sama.
@@ -348,7 +362,7 @@ end
 function spawn_watched(argv, handler):
     pid = spawn_flags(argv, 6)
     if pid != 0:
-        call __lsl_qbe_call5(__lsl_symbol("g_child_watch_add_full"), PRIORITY_DEFAULT, pid, callback_third(), record_new(handler, 2), 0)
+        call __lsl_qbe_call5(__lsl_symbol("g_child_watch_add_full"), PRIORITY_DEFAULT, pid, callback_third(), record_new(handler, 2),callback_destroy())
     end
     return pid
 end
@@ -373,7 +387,7 @@ end
 # (G_CONNECT_SWAPPED = 2: záznam první, instance poslední).
 function signal_connect(instance, signal, handler, argument_count):
     record = record_new(handler, ptr(argument_count) + 1)
-    return __lsl_qbe_call6(__lsl_symbol("g_signal_connect_data"), ptr(instance), cstr(signal), callback_first(), record, 0, 2)
+    return __lsl_qbe_call6(__lsl_symbol("g_signal_connect_data"), ptr(instance), cstr(signal), callback_first(), record, callback_destroy(), 2)
 end
 
 function signal_handler_disconnect(instance, id):
@@ -534,15 +548,15 @@ end
 
 # Časovače s prioritou (PRIORITY_HIGH pro služby, které musí reagovat hned).
 function timeout_add_full(priority, interval, handler):
-    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_full"), ptr(priority), ptr(interval), callback_first(), record_new(handler, 0), 0)
+    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_full"), ptr(priority), ptr(interval), callback_first(), record_new(handler, 0),callback_destroy())
 end
 
 function timeout_add_seconds_full(priority, interval, handler):
-    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_seconds_full"), ptr(priority), ptr(interval), callback_first(), record_new(handler, 0), 0)
+    return __lsl_qbe_call5(__lsl_symbol("g_timeout_add_seconds_full"), ptr(priority), ptr(interval), callback_first(), record_new(handler, 0),callback_destroy())
 end
 
 function unix_signal_add_full(priority, signum, handler):
-    return __lsl_qbe_call5(__lsl_symbol("g_unix_signal_add_full"), ptr(priority), ptr(signum), callback_first(), record_new(handler, 0), 0)
+    return __lsl_qbe_call5(__lsl_symbol("g_unix_signal_add_full"), ptr(priority), ptr(signum), callback_first(), record_new(handler, 0),callback_destroy())
 end
 
 function user_cache_dir():
