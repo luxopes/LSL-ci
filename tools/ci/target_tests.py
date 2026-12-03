@@ -46,7 +46,8 @@ def build_one(compiler, target, source, output):
     name = source.stem + ('.exe' if target.startswith('windows-') else '.wasm' if target.startswith('wasm32-') else '')
     status, _, error = run([str(compiler), '--unsafe', '--target', target, str(source), str(output / name)], 600)
     if status != 0:
-        raise SystemExit(f'{source.name}: cross compile failed: {error.decode(errors="replace")[:400]}')
+        diagnostic = error.decode(errors='replace').strip()
+        raise SystemExit(f'{source.name}: cross compile failed ({status})\n{diagnostic}')
     (output / (source.stem + '.out')).write_bytes(expected)
     return {'name': source.name, 'binary': name, 'expected': source.stem + '.out'}
 
