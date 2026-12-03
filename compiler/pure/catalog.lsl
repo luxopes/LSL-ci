@@ -4,6 +4,7 @@ load console
 load fd
 load json
 load package
+load registry_signature as registry
 
 function fail(message):
     Error(PackageError: message)
@@ -74,7 +75,14 @@ end
 
 function fetch(server, curl_path):
     server = package.normalize_server(server)
-    return decode(package.fetch(curl_path, server, server + "/catalog.json"))
+    url = server + "/catalog.json"
+    content = package.fetch(curl_path, server, url)
+    public_key = registry.key(server)
+    if public_key != None:
+        signature = package.fetch(curl_path, server, url + ".sig")
+        call registry.verify(public_key, "catalog.json", registry.digest(content), signature)
+    end
+    return decode(content)
 end
 
 function search(items, query):

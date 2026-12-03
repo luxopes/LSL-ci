@@ -62,6 +62,7 @@ SOURCES = [
     "qbe_emit.lsl",
     "qbe_runtime_dump.lsl",
     "qbe_toolchain.lsl",
+    "registry_signature.lsl",
     "release_crypto.lsl",
     "relocations_x86_64.lsl",
     "runtime.lsl",

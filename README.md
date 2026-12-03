@@ -1,6 +1,6 @@
 # Lux Simple Lang (LSL)
 
-**LSL 0.10.1** je stabilní self-hostované vydání. Překladač běží na
+**[LSL 0.11.2](docs/release-0.11.2.md)** je aktuální stabilní self-hostované vydání. Překladač běží na
 **Linuxu (x86_64, ARM64, RISC-V 64), Windows (x64, ARM64) a macOS (Apple
 Silicon, Intel)** a překládá programy pro Linux (x86_64,
 arm64, riscv64, také Android a Raspberry Pi), Windows (x86_64, arm64),
@@ -8,7 +8,8 @@ macOS (Intel, Apple Silicon), WebAssembly (WASI, s vlákny i bez) a bare
 metal RISC-V. Frontend, backend LuxIR i runtime jsou napsané v LSL. Výchozí
 překlad vede přes analyzovaný AST a LuxIR do assembleru cíle; systémový
 assembler a linker (GNU binutils, pro Windows arm64 a macOS LLVM, pro
-WebAssembly WABT) vytvoří výsledný program bez libc. Nástroje pro každý cíl
+WebAssembly WABT) vytvoří výsledný program. Statický linuxový cíl funguje bez
+libc. Nástroje pro každý cíl
 popisuje `docs/binary-distribution.md`. Spuštění už přeloženého programu je
 nepotřebuje.
 
@@ -46,14 +47,17 @@ hodnoty ze souboru se čtou za běhu a nevkládají se do binárky.
 a `lld`) a macOS (Xcode Command Line Tools). Podrobnosti jsou
 v `docs/release-0.10.1.md`.
 
-Strojový výstup `lsl version` je `0.10.1`. Příkaz `lsl update` sleduje
-podepsaný stabilní kanál (Linux x86_64 a aarch64).
+Strojový výstup vydaného `lsl version` je `0.11.2`. Příkaz `lsl update` sleduje
+[podepsaný stabilní kanál](docs/updates.md).
 Web a manuály mají samostatný projekt
 [LSL-Web](https://git.lux-ai.cz/LuxAI/LSL-Web); veřejná dokumentace je na
 [lsl.lux-ai.cz](https://lsl.lux-ai.cz/).
 Starší manuály jsou v [historii vydání](https://lsl.lux-ai.cz/releases/):
 
-- LSL 0.10.1 — překladač nativně na Windows a macOS;
+- [LSL 0.11.2](docs/release-0.11.2.md) — dispatch metod podle třídy za běhu, opravy životního cyklu callbacků a jednotné zpracování `internal-abi`;
+- [LSL 0.11.1](docs/release-0.11.1.md) — úprava rozpočtu GC po skokovém růstu živých dat;
+- [LSL 0.11.0](docs/release-0.11.0.md) — systémové bindingy a správa záznamů callbacků;
+- [LSL 0.10.1](docs/release-0.10.1.md) — překladač nativně na Windows a macOS;
 - [LSL 0.10.0](https://git.lux-ai.cz/LuxAI/LSL/releases/tag/v0.10.0) — přenositelný runtime v LSL, Windows, macOS, Linux ARM64/RISC-V, Android, WebAssembly a bare metal RISC-V;
 - [LSL 0.9.2](https://git.lux-ai.cz/LuxAI/LSL/releases/tag/v0.9.2) — opravy všech nálezů auditu 0.9.1, přesný převod Float, worker pool pro httpserver;
 - [LSL 0.9.1](https://git.lux-ai.cz/LuxAI/LSL/releases/tag/v0.9.1) — stabilní vydání LuxIR pipeline, nové jazykové konstrukce, streamovaný HTTP server a čitelné běhové chyby;
@@ -250,9 +254,14 @@ vyžaduje existující knihovnu a používá stejnou ověřenou atomickou cestu.
 obsahuje jeden název na řádek; prázdné řádky a řádky začínající `#` se ignorují.
 Built-in moduly
 mají vždy přednost. `LSL_REGISTRY` může změnit základní URL; vzdálená URL musí
-používat HTTPS. Registr je zatím nepodepsaný, takže hash ze stejného serveru
-nenahrazuje budoucí podpisový trust model. Podrobnosti jsou v
-[docs/packages.md](docs/packages.md).
+používat HTTPS. Vývojový klient ověřuje podpisy Ed25519 v oficiálním registru
+a u vlastních registrů s nastaveným veřejným klíčem. Klienti vydaní do verze
+0.11.2 používají SHA-256. [Instalace a podpisy balíčků](docs/packages.md)
+
+## Jak přispět
+
+Návod pro první sestavení, reprodukci chyb a odeslání změny je v
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Implementované jádro
 

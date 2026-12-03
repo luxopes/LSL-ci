@@ -25,6 +25,10 @@ jobs:
           mkdir -p build/ci
           compiler/pure/lslc-qbe compiler/pure/lslc_qbe.lsl build/ci/lslc1
           build/ci/lslc1 compiler/pure/lslc_qbe.lsl build/ci/lslc
+      - name: Signed package registry
+        run: |
+          build/ci/lslc --unsafe compiler/pure/cli.lsl build/ci/lsl
+          python3 tests/compiler/test_registry_signature.py build/ci/lsl
       - name: LuxIR source (veřejný mirror, připnutý commit z release.json)
         run: |
           commit=$(python3 -c "import json; print(json.load(open('release.json'))['backend']['commit'])")
@@ -41,15 +45,16 @@ jobs:
           for target in linux-arm linux-x86; do
             python3 tools/runtime/build.py --compiler build/ci/lslc --target $target --backend build/ci/luxir --bootstrap-runtime compiler/qbe/runtime.o
           done
-      - name: Manual for the native packages (published manual archive)
+      - name: Manual from the pinned release sources
         run: |
-          curl -sSfL -o manual.zip https://lsl.lux-ai.cz/downloads/lsl-0.10.0-manual.zip
-          mkdir -p build/manual-source
-          unzip -q -j manual.zip '*.md' -d build/manual-source
-          rm -f build/manual-source/RELEASE_NOTES.md
-          # Stránka novější než vydaný manuál (gtk.md od 0.10.4) ze zdroje repozitáře.
-          [ -f build/manual-source/gtk.md ] || cp docs/gtk.md build/manual-source/gtk.md
-          printf '{"repository": "ci", "note": "manual from lsl-0.10.0-manual.zip for CI packages"}\n' > build/manual-source/SOURCE.json
+          read -r repo commit docs < <(python3 -c 'import json; m=json.load(open("release.json"))["manual"]; print(m["repository"], m["commit"], m["path"])')
+          web=build/dependencies/LSL-Web
+          git init -q "$web"
+          git -C "$web" remote add origin "$repo"
+          git -C "$web" sparse-checkout set --no-cone "/$docs/*.md"
+          git -C "$web" -c protocol.version=2 fetch --quiet --depth=1 --filter=blob:none origin "$commit"
+          git -C "$web" checkout --quiet --detach "$commit"
+          python3 tools/release/prepare_sources.py --luxir-checkout build/dependencies/LuxIR --web-checkout "$web"
       - name: Native compiler packages (Windows, macOS)
         run: |
           for name in windows-x86_64 windows-arm64 macos-x86_64 macos-arm64; do
@@ -205,9 +210,12 @@ jobs:
       - name: Install qemu-system-riscv64
         if: matrix.bundle == 'baremetal-riscv64'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-misc
-      - name: Install Xvfb, D-Bus and GTK 3
+      - name: Install Xvfb, D-Bus, GTK 3 and Avahi
         if: matrix.bundle == 'linux-x86_64-gnu'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb dbus libgtk-3-0t64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth dbus libgtk-3-0t64 avahi-daemon
+          sudo systemctl start dbus.service avahi-daemon.service
       - name: qemu-user for 32-bit ARM (binfmt, current static qemu)
         if: matrix.bundle == 'linux-arm'
         # qemu 8.2 z Ubuntu 24.04 vrací u accept4 EINVAL; statické qemu
@@ -218,7 +226,13 @@ jobs:
           name: bundles
           path: bundle
       - name: Run ${{ matrix.bundle }} tests
+        if: matrix.bundle != 'linux-x86_64-gnu'
         run: python tools/ci/target_tests.py run bundle/${{ matrix.bundle }}
+      - name: Run Linux GNU tests with a display and D-Bus session
+        if: matrix.bundle == 'linux-x86_64-gnu'
+        env:
+          GDK_BACKEND: x11
+        run: dbus-run-session -- xvfb-run -a python tools/ci/target_tests.py run bundle/linux-x86_64-gnu
       - name: Run ${{ matrix.bundle }} tests in wasmtime
         if: matrix.bundle == 'wasm32-wasi-threads'
         shell: bash

@@ -4,6 +4,7 @@ load _platform as platform
 # it into the user module directory. No shell is involved.
 
 load console
+load registry_signature as registry
 
 SYS_FLOCK = platform.SYS_FLOCK
 LOCK_EX = 2
@@ -486,6 +487,11 @@ function install_graph(name, home, server, curl_path, sha256_path, move_path, ch
         Error(PackageError: "downloaded library contains a NUL byte")
     elif not valid_hash(expected):
         Error(PackageError: "registry returned an invalid SHA-256")
+    end
+    public_key = registry.key(server)
+    if public_key != None:
+        signature = fetch(curl_path, server, source_url + ".sig")
+        call registry.verify(public_key, name + ".lsl", expected, signature)
     end
 
     destination = directory + "/" + name + ".lsl"
